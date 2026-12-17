@@ -1,0 +1,123 @@
+<!doctype html>
+<notebook theme="air">
+  <title>Vector tiles in a composite projection</title>
+  <script id="1" type="text/markdown">
+    # Vector tiles in a composite projection
+
+    Web maps serve vector tiles in Web Mercator. A composite projection draws each territory in its own projection and its own frame: a conic for mainland Norway, another one for Svalbard. This notebook decodes [OpenMapTiles](https://openmaptiles.org/) tiles from [OpenFreeMap](https://openfreemap.org/) to longitudes and latitudes, then draws each layer with `d3.geoPath` through each sub-projection of an [Atlas composer](https://shallowred.github.io/atlas-composer/) preset.
+
+    © OpenFreeMap, © OpenMapTiles, data © OpenStreetMap contributors. The `detail` slider asks for tiles of a higher zoom than the scale of each frame: roads and towns show from about 2.
+  </script>
+  <script id="2" type="module">
+    import {getPreset} from "npm:@atlas-composer/preset-library@3.0.0";
+    import {ProjectionLoader} from "npm:@atlas-composer/projection-loader@3.5.1";
+    import {d3ProjectionFactories} from "npm:@atlas-composer/projection-loader@3.5.1/helpers";
+    import {VectorTile} from "npm:@mapbox/vector-tile@2.0.3";
+    import Pbf from "npm:pbf@4.0.1";
+  </script>
+  <script id="3" type="module">
+    const preset = view(Inputs.select(new Map([
+      ["France", "france-standard"],
+      ["Japan", "japan-standard"],
+      ["Norway", "norway-standard"],
+      ["Ecuador", "ecuador-standard"],
+      ["New Zealand", "new-zealand-standard"],
+      ["Portugal", "portugal-standard"],
+      ["Spain", "spain-standard"]
+    ]), {label: "Atlas"}));
+  </script>
+  <script id="4" type="module">
+    const detail = view(Inputs.range([0, 3], {label: "Detail", step: 1, value: 2}));
+  </script>
+  <script id="5" type="module">
+    const config = await getPreset(preset);
+    const loader = new ProjectionLoader();
+    loader.registerAll(d3ProjectionFactories);
+    const {width, height} = config.canvasDimensions;
+    const subProjections = loader.createSubProjections(config, {scale: config.referenceScale, translate: [width / 2, height / 2]});
+    const roleOf = (code) => config.territories.find((t) => t.code === code)?.role;
+    // The primary territory first: a frame drawn later covers the frames under it
+    const frames = [...subProjections]
+      .sort(([a], [b]) => (roleOf(a) === "primary" ? -1 : 0) - (roleOf(b) === "primary" ? -1 : 0))
+      .map(([code, projection]) => ({code, projection, extent: projection.clipExtent?.() ?? [[0, 0], [width, height]]}));
+  </script>
+  <script id="6" type="module">
+    // Web Mercator tile of a point, and the zoom at which a tile pixel covers the ground of one canvas pixel at the center of a frame
+    function tileOf([lon, lat], z) {
+      const n = 2 ** z;
+      const y = Math.max(-85.05, Math.min(85.05, lat)) * Math.PI / 180;
+      return [((lon + 180) / 360 * n), (1 - Math.log(Math.tan(Math.PI / 4 + y / 2)) / Math.PI) / 2 * n];
+    }
+    function zoomOf({projection, extent: [[x0, y0], [x1, y1]]}, pixelRatio, maxZoom) {
+      const center = projection.invert([(x0 + x1) / 2, (y0 + y1) / 2]);
+      const next = projection.invert([(x0 + x1) / 2 + 1, (y0 + y1) / 2]);
+      const metersPerPixel = d3.geoDistance(center, next) * 6371008 / pixelRatio;
+      const zoom = Math.log2(40075016 * Math.cos(center[1] * Math.PI / 180) / (256 * metersPerPixel));
+      return Math.max(0, Math.min(maxZoom, Math.round(zoom)));
+    }
+  </script>
+  <script id="7" type="module">
+    const tileJson = await fetch("https://tiles.openfreemap.org/planet").then((response) => response.json());
+    async function loadVectorTile(z, x, y) {
+      const response = await fetch(tileJson.tiles[0].replace("{z}", z).replace("{x}", x).replace("{y}", y));
+      if (!response.ok) return {};
+      const tile = new VectorTile(new Pbf(new Uint8Array(await response.arrayBuffer())));
+      return Object.fromEntries(Object.entries(tile.layers).map(([name, layer]) => [name, Array.from({length: layer.length}, (_, i) => layer.feature(i).toGeoJSON(x, y, z))]));
+    }
+    const canvas = document.createElement("canvas");
+    canvas.width = width * 2;
+    canvas.height = height * 2;
+    canvas.style.width = "100%";
+    const context = canvas.getContext("2d");
+    context.scale(2, 2);
+    const labels = [];
+    for (const [index, frame] of frames.entries()) {
+      const [[x0, y0], [x1, y1]] = frame.extent;
+      const z = Math.min(10, zoomOf(frame, 1, 10) - 1 + detail);
+      const needed = new Set();
+      for (let i = 0; i <= 24; i++) for (let j = 0; j <= 24; j++) {
+        const lonlat = frame.projection.invert([x0 + (x1 - x0) * i / 24, y0 + (y1 - y0) * j / 24]);
+        if (lonlat) needed.add(tileOf([((lonlat[0] + 540) % 360) - 180, lonlat[1]], z).map(Math.floor).join(","));
+      }
+      const tiles = await Promise.all([...needed].map((key) => loadVectorTile(z, ...key.split(",").map(Number))));
+      const all = (name) => tiles.flatMap((t) => t[name] ?? []);
+      const path = d3.geoPath(frame.projection, context);
+      const fill = (features, color) => { context.beginPath(); for (const f of features) path(f); context.fillStyle = color; context.fill(); };
+      const stroke = (features, color, lineWidth, dash = []) => { context.beginPath(); for (const f of features) path(f); context.strokeStyle = color; context.lineWidth = lineWidth; context.setLineDash(dash); context.stroke(); context.setLineDash([]); };
+      context.save();
+      context.beginPath();
+      context.rect(x0, y0, x1 - x0, y1 - y0);
+      context.clip();
+      context.fillStyle = "#f4f1ea";
+      context.fillRect(x0, y0, x1 - x0, y1 - y0);
+      fill(all("landcover").filter((f) => ["wood", "forest"].includes(f.properties.class)), "#cfe3c1");
+      fill(all("landcover").filter((f) => ["grass", "farmland"].includes(f.properties.class)), "#e1ecd0");
+      fill(all("landcover").filter((f) => f.properties.class === "ice"), "#ffffff");
+      fill(all("landuse").filter((f) => f.properties.class === "residential"), "#e8e2da");
+      fill(all("water"), "#a9cfe0");
+      stroke(all("waterway").filter((f) => f.properties.class === "river"), "#a9cfe0", 0.7);
+      stroke(all("transportation").filter((f) => ["primary", "trunk"].includes(f.properties.class)), "#f2c46b", 0.7);
+      stroke(all("transportation").filter((f) => f.properties.class === "motorway"), "#e5935a", 1);
+      stroke(all("boundary").filter((f) => f.properties.admin_level === 4 && !f.properties.maritime), "#b9a6c4", 0.5, [3, 2]);
+      stroke(all("boundary").filter((f) => f.properties.admin_level === 2 && !f.properties.maritime), "#8a6f9c", 1);
+      context.restore();
+      context.strokeStyle = "white";
+      context.lineWidth = 1.5;
+      context.strokeRect(x0, y0, x1 - x0, y1 - y0);
+      for (const f of all("place").filter((f) => ["city", "town"].includes(f.properties.class) && (f.properties.rank ?? 99) <= 8)) {
+        const xy = frame.projection(f.geometry.coordinates);
+        if (xy && xy[0] >= x0 && xy[0] <= x1 && xy[1] >= y0 && xy[1] <= y1) labels.push({frame: index, xy, name: f.properties["name:latin"] ?? f.properties.name});
+      }
+    }
+    // A frame drawn later covers the labels of the frames under it
+    const covered = ({frame, xy: [x, y]}) => frames.some(({extent: [[a, b], [c, d]]}, index) => index > frame && x >= a && x <= c && y >= b && y <= d);
+    context.font = "600 8px system-ui, sans-serif";
+    context.textBaseline = "middle";
+    for (const {xy: [x, y], name} of labels.filter((label) => !covered(label))) {
+      context.beginPath(); context.arc(x, y, 1.6, 0, 2 * Math.PI); context.fillStyle = "#333"; context.fill();
+      context.lineWidth = 2.5; context.strokeStyle = "rgba(255,255,255,.85)"; context.strokeText(name, x + 4, y);
+      context.fillStyle = "#222"; context.fillText(name, x + 4, y);
+    }
+    display(canvas);
+  </script>
+</notebook>

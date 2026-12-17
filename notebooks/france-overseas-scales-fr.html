@@ -1,0 +1,259 @@
+<!doctype html>
+<notebook theme="air">
+  <title>Représenter la France et ses outre-mer : échelles, projections et partis pris</title>
+  <script id="1" type="text/markdown">
+    # Représenter la France et ses outre-mer : échelles, projections et partis pris
+
+    Réunir la France métropolitaine et ses territoires d'outre-mer sur une même carte oblige à trancher trois questions : quels territoires inclure, quelle projection appliquer à chacun et quelle échelle donner à chaque encart. Ce notebook compare les trois configurations françaises d'[Atlas composer](https://shallowred.github.io/atlas-composer/) sur des données publiques (INSEE 2022, Etalab 2024 et Natural Earth), mesure l'écart entre surface réelle et surface dessinée, puis permet de modifier les échelles directement dans la configuration JSON.
+  </script>
+  <script id="2" type="module">
+    import {getPreset} from "npm:@atlas-composer/preset-library@3.0.0";
+    import {ProjectionLoader} from "npm:@atlas-composer/projection-loader@3.5.1";
+    import {d3ProjectionFactories} from "npm:@atlas-composer/projection-loader@3.5.1/helpers";
+    import * as topojson from "npm:topojson-client@3.1.0";
+  </script>
+  <script id="3" type="module">
+    const presetChoice = view(Inputs.radio(new Map([
+      ["Standard (6 territoires, échelle ×1)", "france-standard"],
+      ["Proportionnelle (14 territoires, échelle ×1)", "france-proportional"],
+      ["Ajustée pour la lisibilité (12 territoires, échelles de ×0,06 à ×5)", "france-pseudo-d3cp"]
+    ]), {label: "Configuration", value: "france-standard"}));
+  </script>
+  <script id="4" type="module">
+    const layerChoice = view(Inputs.radio(new Map([
+      ["Densité de population par département (INSEE 2022)", "density"],
+      ["Tous les territoires français (Natural Earth 10m)", "territories"]
+    ]), {label: "Couche affichée", value: "density"}));
+  </script>
+  <script id="5" type="module">
+    const config = await getPreset(presetChoice);
+    const loader = new ProjectionLoader();
+    loader.registerAll(d3ProjectionFactories);
+    const {width, height} = config.canvasDimensions;
+    const projection = loader.load(config, {width, height});
+    const subProjections = loader.createSubProjections(config, {scale: config.referenceScale, translate: [width / 2, height / 2]});
+  </script>
+  <script id="6" type="module">
+    const deptTopology = await fetch("https://shallowred.github.io/atlas-composer/examples/france-departements.json").then((r) => r.json());
+    const departements = topojson.feature(deptTopology, deptTopology.objects.entities);
+    const territoryTopology = await fetch("https://shallowred.github.io/atlas-composer/data/france-territories-10m.json").then((r) => r.json());
+    const territories = topojson.feature(territoryTopology, territoryTopology.objects.territories);
+  </script>
+  <script id="7" type="module">
+    const thresholds = [20, 50, 100, 300, 1000];
+    const palette = ["#cde2fb", "#9ec5f4", "#6da7ec", "#2a78d6", "#1c5cab", "#0d366b"];
+    const color = d3.scaleThreshold().domain(thresholds).range(palette);
+    const shortNames = {
+      "FR-GP": "Guadeloupe", "FR-MQ": "Martinique", "FR-GF": "Guyane",
+      "FR-RE": "La Réunion", "FR-YT": "Mayotte", "FR-MF": "St-Martin",
+      "FR-BL": "St-Barthélemy", "FR-PM": "St-Pierre-et-M.", "FR-WF": "Wallis-et-Fut.",
+      "FR-PF": "Polynésie fr.", "FR-PF-2": "Polynésie (arch.)", "FR-NC": "Nlle-Calédonie",
+      "FR-TF": "TAAF"
+    };
+
+    const svg = d3.create("svg")
+      .attr("viewBox", [0, 0, width, height])
+      .style("max-width", "100%")
+      .style("height", "auto");
+
+    const path = d3.geoPath(projection);
+    svg.append("path")
+      .attr("d", path({type: "Sphere"}))
+      .attr("fill", "#f8fafc")
+      .attr("stroke", "#cbd5e1");
+
+    if (layerChoice === "density") {
+      svg.append("g")
+        .selectAll("path")
+        .data(departements.features)
+        .join("path")
+        .attr("d", path)
+        .attr("fill", (d) => d.properties.density != null ? color(d.properties.density) : "#e2e8f0")
+        .attr("stroke", "#ffffff")
+        .attr("stroke-width", 0.45)
+        .append("title")
+        .text((d) => `${d.properties.name} (${d.properties.code}) : ${d.properties.density} hab./km² (${d.properties.population.toLocaleString("fr-FR")} hab.)`);
+    } else {
+      svg.append("g")
+        .selectAll("path")
+        .data(territories.features)
+        .join("path")
+        .attr("d", path)
+        .attr("fill", "#dbeafe")
+        .attr("stroke", "#1e3a8a")
+        .attr("stroke-width", 0.6)
+        .append("title")
+        .text((d) => `${d.properties.name ?? d.properties.code} (${d.properties.code})`);
+    }
+
+    for (const territory of config.territories) {
+      if (territory.code === "FR-MET") continue;
+      const sub = subProjections.get(territory.code);
+      const extent = sub?.clipExtent?.();
+      if (!extent) continue;
+      const [[x0, y0], [x1, y1]] = extent;
+      const mult = territory.projection.parameters.scaleMultiplier ?? 1;
+      const label = `${shortNames[territory.code] ?? territory.name} (×${String(mult).replace(".", ",")})`;
+      svg.append("text")
+        .attr("x", x0 + 3)
+        .attr("y", Math.min(height - 3, y1 - 3))
+        .attr("font-family", "system-ui, sans-serif")
+        .attr("font-size", 8.5)
+        .attr("fill", "#334155")
+        .text(label);
+    }
+
+    const wrapper = document.createElement("div");
+    if (layerChoice === "density") {
+      wrapper.appendChild(Plot.legend({
+        color: {type: "threshold", domain: thresholds, range: palette},
+        label: "Densité de population (hab./km²)"
+      }));
+    }
+    wrapper.appendChild(svg.node());
+    display(wrapper);
+  </script>
+  <script id="8" type="text/markdown">
+    En densité de population (palette séquentielle : 20, 50, 100, 300 et 1 000 hab./km²), la Guyane affiche 3,5 hab./km² tandis que Mayotte atteint 817,2 hab./km². À l'échelle `×1` (`france-standard` et `france-proportional`), la Guyane conserve sa taille relative face à la métropole et Mayotte reste minuscule. Dans la configuration ajustée (`france-pseudo-d3cp`), la Guyane passe à `×0,6`, la Martinique et Mayotte à `×1,6`, et Saint-Barthélemy à `×5`.
+
+    ## Mesurer l'écart entre surface réelle et surface dessinée
+
+    Le graphique ci-dessous compare, pour chaque territoire visible de la configuration choisie, la surface dessinée à l'écran (en pixels carrés par kilomètre carré) à celle de la France métropolitaine (repère `1×`, échelle logarithmique). Un point à droite de `1×` indique un territoire agrandi par rapport à la métropole ; un point à gauche indique un territoire réduit.
+  </script>
+  <script id="9" type="module">
+    const EARTH_RADIUS_KM = 6371;
+    const displayNames = {
+      "FR-MET": "France métropolitaine", "FR-GP": "Guadeloupe", "FR-MQ": "Martinique",
+      "FR-GF": "Guyane", "FR-RE": "La Réunion", "FR-YT": "Mayotte",
+      "FR-MF": "Saint-Martin", "FR-BL": "Saint-Barthélemy", "FR-PM": "Saint-Pierre-et-Miquelon",
+      "FR-WF": "Wallis-et-Futuna", "FR-PF": "Polynésie française",
+      "FR-PF-2": "Polynésie française (îles éloignées)", "FR-NC": "Nouvelle-Calédonie", "FR-TF": "TAAF"
+    };
+    const fmt = (v) => (v < 0.01 ? v.toFixed(4) : v.toFixed(2)).replace(".", ",") + "×";
+    const byCode = new Map(territories.features.map((f) => [f.properties.code, f]));
+    const rawMetrics = config.territories.flatMap((t) => {
+      const sub = subProjections.get(t.code);
+      const feat = byCode.get(t.code);
+      if (!sub || !feat) return [];
+      const realKm2 = d3.geoArea(feat) * EARTH_RADIUS_KM * EARTH_RADIUS_KM;
+      const drawnPx2 = d3.geoPath(sub).area(feat);
+      if (realKm2 <= 0 || drawnPx2 <= 0) return [];
+      return [{
+        code: t.code,
+        name: displayNames[t.code] ?? t.name,
+        scaleMultiplier: t.projection.parameters.scaleMultiplier ?? 1,
+        realKm2,
+        pxPerKm2: drawnPx2 / realKm2
+      }];
+    });
+    const metro = rawMetrics.find((m) => m.code === "FR-MET");
+    const metrics = rawMetrics
+      .map((m) => ({
+        ...m,
+        areaRatio: metro ? m.pxPerKm2 / metro.pxPerKm2 : 1
+      }))
+      .sort((a, b) => b.areaRatio - a.areaRatio);
+
+    const minX = Math.min(0.25, d3.min(metrics, (d) => d.areaRatio) * 0.1);
+    const maxX = Math.max(4, d3.max(metrics, (d) => d.areaRatio) * 2.2);
+
+    display(Plot.plot({
+      width: 760,
+      height: Math.max(220, metrics.length * 28 + 60),
+      marginLeft: 230,
+      marginRight: 70,
+      x: {
+        type: "log",
+        domain: [minX, maxX],
+        grid: true,
+        label: "Surface dessinée relative à la métropole (1× = même surface par km²)",
+        tickFormat: (d) => `${d}×`
+      },
+      y: {
+        label: null,
+        domain: metrics.map((d) => d.name)
+      },
+      marks: [
+        Plot.ruleX([1], {stroke: "#334155", strokeDasharray: "3,3"}),
+        Plot.link(metrics, {
+          x1: 1, x2: "areaRatio", y1: "name", y2: "name",
+          stroke: (d) => d.areaRatio >= 1 ? "#2563eb" : "#ea580c",
+          strokeWidth: 3
+        }),
+        Plot.dot(metrics, {
+          x: "areaRatio", y: "name", r: 4.5,
+          fill: (d) => d.areaRatio >= 1 ? "#1d4ed8" : "#c2410c",
+          title: (d) => `${d.name}\nFacteur d'échelle : ×${String(d.scaleMultiplier).replace(".", ",")}\nRatio de surface à l'écran : ${fmt(d.areaRatio)}`
+        }),
+        Plot.text(metrics, {
+          filter: (d) => d.areaRatio >= 1,
+          x: "areaRatio", y: "name",
+          text: (d) => fmt(d.areaRatio),
+          dx: 8, textAnchor: "start", fontSize: 10, fill: "#334155"
+        }),
+        Plot.text(metrics, {
+          filter: (d) => d.areaRatio < 1,
+          x: "areaRatio", y: "name",
+          text: (d) => fmt(d.areaRatio),
+          dx: -8, textAnchor: "end", fontSize: 10, fill: "#334155"
+        })
+      ]
+    }));
+  </script>
+  <script id="10" type="text/markdown">
+    ## Modifier les échelles dans le JSON
+
+    Chaque configuration d'Atlas composer est un objet JSON. Les deux curseurs ci-dessous modifient le champ `scaleMultiplier` de `france-standard` puis rechargent la projection à la volée avec `ProjectionLoader`. Pour créer ou ajuster toute la mise en page visuellement, ouvre l'éditeur [Atlas composer](https://shallowred.github.io/atlas-composer/).
+  </script>
+  <script id="11" type="module">
+    const guyaneScale = view(Inputs.range([0.4, 1.5], {label: "Échelle de la Guyane", step: 0.05, value: 1}));
+  </script>
+  <script id="12" type="module">
+    const islandsScale = view(Inputs.range([0.8, 3], {label: "Échelle des îles (Guadeloupe, Martinique, La Réunion, Mayotte)", step: 0.1, value: 1}));
+  </script>
+  <script id="13" type="module">
+    const baseStandard = await getPreset("france-standard");
+    const customConfig = structuredClone(baseStandard);
+    for (const territory of customConfig.territories) {
+      if (territory.code === "FR-GF") {
+        territory.projection.parameters.scaleMultiplier = guyaneScale;
+      } else if (["FR-GP", "FR-MQ", "FR-RE", "FR-YT"].includes(territory.code)) {
+        territory.projection.parameters.scaleMultiplier = islandsScale;
+      }
+    }
+    const {width: cw, height: ch} = customConfig.canvasDimensions;
+    const customProjection = loader.load(customConfig, {width: cw, height: ch});
+    const customPath = d3.geoPath(customProjection);
+
+    const svg = d3.create("svg")
+      .attr("viewBox", [0, 0, cw, ch])
+      .style("max-width", "100%")
+      .style("height", "auto");
+
+    svg.append("path")
+      .attr("d", customPath({type: "Sphere"}))
+      .attr("fill", "#f8fafc")
+      .attr("stroke", "#cbd5e1");
+
+    svg.append("g")
+      .selectAll("path")
+      .data(departements.features)
+      .join("path")
+      .attr("d", customPath)
+      .attr("fill", (d) => d.properties.density != null ? color(d.properties.density) : "#e2e8f0")
+      .attr("stroke", "#ffffff")
+      .attr("stroke-width", 0.45)
+      .append("title")
+      .text((d) => `${d.properties.name} (${d.properties.code}) : ${d.properties.density} hab./km²`);
+
+    display(svg.node());
+  </script>
+  <script id="14" type="text/markdown">
+    ## Sources
+
+    - Données démographiques : [INSEE, populations de référence 2022](https://www.insee.fr/fr/statistiques/8290591) et [INSEE, estimation de la population de Mayotte au 1er janvier 2022](https://www.insee.fr/fr/statistiques/serie/001760180).
+    - Contours des départements : [Etalab, contours administratifs 2024](https://www.data.gouv.fr/fr/datasets/contours-administratifs/) (Licence Ouverte 2.0).
+    - Contours de l'ensemble des territoires français : [Natural Earth 10m](https://www.naturalearthdata.com/) (domaine public).
+    - Projections et éditeur : [Atlas composer](https://shallowred.github.io/atlas-composer/), [`@atlas-composer/preset-library`](https://www.npmjs.com/package/@atlas-composer/preset-library) et [`@atlas-composer/projection-loader`](https://www.npmjs.com/package/@atlas-composer/projection-loader) (licence MIT).
+  </script>
+</notebook>

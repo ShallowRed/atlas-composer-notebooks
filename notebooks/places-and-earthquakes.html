@@ -1,0 +1,133 @@
+<!doctype html>
+<notebook theme="air">
+  <title>Composite projections on the fly: places and live earthquakes</title>
+  <script id="1" type="text/markdown">
+    # Composite projections on the fly: places and live earthquakes
+
+    A composite projection places distant territories next to the mainland: Svalbard next to Norway, the Galápagos next to Ecuador, Okinawa next to Honshū. Cities and earthquakes stay in longitude and latitude, and the projection places each point in the frame of its territory when it draws it.
+
+    The presets come from [Atlas composer](https://shallowred.github.io/atlas-composer/), through [`@atlas-composer/preset-library`](https://www.npmjs.com/package/@atlas-composer/preset-library) and [`@atlas-composer/projection-loader`](https://www.npmjs.com/package/@atlas-composer/projection-loader).
+  </script>
+  <script id="2" type="module">
+    import {getPreset} from "npm:@atlas-composer/preset-library@3.0.0";
+    import {ProjectionLoader} from "npm:@atlas-composer/projection-loader@3.5.1";
+    import {d3ProjectionFactories} from "npm:@atlas-composer/projection-loader@3.5.1/helpers";
+    import * as topojson from "npm:topojson-client@3.1.0";
+  </script>
+  <script id="3" type="module">
+    const atlases = new Map([
+      ["Japan", {preset: "japan-standard", atlas: "japan", sovereign: "JPN"}],
+      ["Norway", {preset: "norway-standard", atlas: "norway", sovereign: "NOR"}],
+      ["Ecuador", {preset: "ecuador-standard", atlas: "ecuador", sovereign: "ECU"}],
+      ["New Zealand", {preset: "new-zealand-standard", atlas: "new-zealand", sovereign: "NZL"}],
+      ["Chile", {preset: "chile-standard", atlas: "chile", sovereign: "CHL"}],
+      ["France", {preset: "france-standard", atlas: "france", sovereign: "FRA"}],
+      ["Portugal", {preset: "portugal-standard", atlas: "portugal", sovereign: "PRT"}]
+    ]);
+    const choice = view(Inputs.select(atlases, {label: "Atlas"}));
+  </script>
+  <script id="4" type="module">
+    const t = view(Inputs.range([0, 1], {label: "Longitude and latitude → composite", step: 0.01, value: 1}));
+  </script>
+  <script id="5" type="module">
+    const preset = await getPreset(choice.preset);
+    const loader = new ProjectionLoader();
+    loader.registerAll(d3ProjectionFactories);
+    const {width, height} = preset.canvasDimensions;
+    const composite = loader.load(preset, {width, height});
+    const subProjections = loader.createSubProjections(preset, {scale: preset.referenceScale, translate: [width / 2, height / 2]});
+  </script>
+  <script id="6" type="module">
+    const topology = await fetch(`https://shallowred.github.io/atlas-composer/data/${choice.atlas}-territories-10m.json`).then((response) => response.json());
+    const territories = topojson.feature(topology, topology.objects.territories);
+    const places = await fetch("https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_50m_populated_places_simple.geojson").then((response) => response.json());
+    const earthquakes = await fetch("https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_month.geojson").then((response) => response.json());
+  </script>
+  <script id="7" type="text/markdown">
+    The slider moves each vertex and each point between its raw position, in longitude and latitude, and its place in the composite. Cities are the [Natural Earth](https://www.naturalearthdata.com/) populated places of the country; earthquakes are the events of magnitude 2.5 or more of the last 30 days, read live from the [USGS feed](https://earthquake.usgs.gov/earthquakes/feed/).
+  </script>
+  <script id="8" type="module">
+    // The raw position: longitude and latitude fitted to the canvas
+    const raw = d3.geoEquirectangular().fitExtent([[16, 16], [width - 16, height - 16]], territories);
+    const mix = (a, b) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+
+    // A projection whose stream interpolates each vertex between two projections
+    function blend(target) {
+      return {
+        stream(output) {
+          return {
+            point(lon, lat) {
+              const a = raw([lon, lat]);
+              const b = target([lon, lat]);
+              if (a && b) output.point(...mix(a, b));
+            },
+            lineStart: () => output.lineStart(),
+            lineEnd: () => output.lineEnd(),
+            polygonStart: () => output.polygonStart(),
+            polygonEnd: () => output.polygonEnd(),
+            sphere: () => output.sphere?.()
+          };
+        }
+      };
+    }
+
+    const svg = d3.create("svg").attr("viewBox", [0, 0, width, height]).style("max-width", "100%").style("height", "auto");
+    svg.append("path")
+      .attr("d", d3.geoPath(composite)({type: "Sphere"}))
+      .attr("fill", "none")
+      .attr("stroke", "#ccc")
+      .attr("opacity", t);
+    for (const territory of territories.features) {
+      const sub = subProjections.get(territory.properties.code);
+      if (!sub) continue;
+      svg.append("path").attr("d", d3.geoPath(blend(sub))(territory)).attr("fill", "#eee").attr("stroke", "#999").attr("stroke-width", 0.5);
+    }
+    const point = (lon, lat) => composite([lon, lat]) && mix(raw([lon, lat]), composite([lon, lat]));
+    const cities = places.features.filter((d) => d.properties.sov_a3 === choice.sovereign);
+    const maxPopulation = d3.max(cities, (d) => d.properties.pop_max);
+    for (const {geometry: {coordinates}, properties} of cities) {
+      const xy = point(...coordinates);
+      if (xy) svg.append("circle").attr("cx", xy[0]).attr("cy", xy[1]).attr("r", Math.max(1, Math.sqrt(properties.pop_max / maxPopulation) * 12)).attr("fill", "rgb(79 70 229 / .35)").attr("stroke", "#4f46e5").append("title").text(properties.name);
+    }
+    for (const {geometry: {coordinates}, properties} of earthquakes.features) {
+      const xy = point(coordinates[0], coordinates[1]);
+      if (xy) svg.append("circle").attr("cx", xy[0]).attr("cy", xy[1]).attr("r", Math.max(1.5, (properties.mag - 2) * 2)).attr("fill", "rgb(220 38 38 / .3)").attr("stroke", "#dc2626").append("title").text(`M${properties.mag.toFixed(1)} · ${properties.place}`);
+    }
+    display(svg.node());
+  </script>
+  <script id="9" type="text/markdown">
+    ## With Observable Plot
+
+    The composite works as a custom projection of Plot: pass a function that returns it.
+  </script>
+  <script id="10" type="module">
+    display(Plot.plot({
+      width,
+      height,
+      projection: () => composite,
+      r: {range: [0, 12]},
+      marks: [
+        Plot.geo({type: "Sphere"}, {stroke: "#ccc"}),
+        Plot.geo(territories, {fill: "#eee", stroke: "#999", strokeWidth: 0.5}),
+        Plot.dot(places.features.filter((d) => d.properties.sov_a3 === choice.sovereign), Plot.centroid({r: (d) => d.properties.pop_max, fill: "#4f46e5", fillOpacity: 0.35, stroke: "#4f46e5", title: (d) => d.properties.name})),
+        Plot.dot(earthquakes.features.filter((d) => composite(d.geometry.coordinates.slice(0, 2))), Plot.centroid({r: 2, fill: "#dc2626", fillOpacity: 0.3, stroke: "#dc2626", title: (d) => d.properties.place}))
+      ]
+    }));
+  </script>
+  <script id="11" type="text/markdown">
+    ## Where am I?
+
+    The composite also inverts: hover the map to read the real longitude and latitude of a point of any frame.
+  </script>
+  <script id="12" type="module">
+    const svg = d3.create("svg").attr("viewBox", [0, 0, width, height]).style("max-width", "100%").style("height", "auto");
+    svg.append("path").attr("d", d3.geoPath(composite)({type: "Sphere"})).attr("fill", "none").attr("stroke", "#ccc");
+    svg.append("path").attr("d", d3.geoPath(composite)(territories)).attr("fill", "#eee").attr("stroke", "#999").attr("stroke-width", 0.5);
+    const label = svg.append("text").attr("x", 8).attr("y", height - 8).attr("font", "12px var(--monospace)");
+    svg.on("pointermove", (event) => {
+      const lonlat = composite.invert(d3.pointer(event));
+      label.text(lonlat ? `${lonlat[0].toFixed(2)}°, ${lonlat[1].toFixed(2)}°` : "");
+    });
+    display(svg.node());
+  </script>
+</notebook>

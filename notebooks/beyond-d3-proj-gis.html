@@ -1,0 +1,303 @@
+<!doctype html>
+<notebook theme="air">
+  <title>Beyond D3: one composite JSON for PROJ, Python, QGIS and MapLibre</title>
+  <script id="1" type="text/markdown">
+    # Beyond D3: one composite JSON for PROJ, Python, QGIS and MapLibre
+
+    An [Atlas composer](https://shallowred.github.io/atlas-composer/) configuration is a portable JSON specification. While [`@atlas-composer/projection-loader`](https://www.npmjs.com/package/@atlas-composer/projection-loader) turns it into a D3 or Observable Plot projection in the browser, the same JSON feeds GIS and command-line tools in two ways:
+
+    - `@atlas-composer/projection-loader/neutral` exports `describeComposite(config)`, which writes one PROJ pipeline and one pixel `clip` ring per territory for `cct`, `pyproj` and GDAL.
+    - `@atlas-composer/cli` exports composed GeoJSON geometries whose coordinates place each territory in Web Mercator (EPSG:3857) for QGIS, tippecanoe and MapLibre.
+  </script>
+  <script id="2" type="module">
+    import {getPreset} from "npm:@atlas-composer/preset-library@3.0.0";
+    import {ProjectionLoader} from "npm:@atlas-composer/projection-loader@3.5.1";
+    import {d3ProjectionFactories} from "npm:@atlas-composer/projection-loader@3.5.1/helpers";
+    import {describeComposite} from "npm:@atlas-composer/projection-loader@3.5.1/neutral";
+    import * as topojson from "npm:topojson-client@3.1.0";
+  </script>
+  <script id="3" type="module">
+    const atlases = new Map([
+      ["France", {preset: "france-standard", atlas: "france"}],
+      ["Portugal", {preset: "portugal-standard", atlas: "portugal"}],
+      ["Norway", {preset: "norway-standard", atlas: "norway"}],
+      ["Japan", {preset: "japan-standard", atlas: "japan"}],
+      ["Fiji", {preset: "fiji-standard", atlas: "fiji"}],
+      ["Macaronesia", {preset: "macaronesia-standard", atlas: "macaronesia"}]
+    ]);
+    const choice = view(Inputs.select(atlases, {label: "Atlas"}));
+  </script>
+  <script id="4" type="module">
+    const config = await getPreset(choice.preset);
+    const neutral = describeComposite(config);
+    const loader = new ProjectionLoader();
+    loader.registerAll(d3ProjectionFactories);
+    const {width, height} = config.canvasDimensions;
+    const subProjections = loader.createSubProjections(config, {
+      scale: config.referenceScale,
+      translate: [width / 2, height / 2]
+    });
+    const topology = await fetch(`https://shallowred.github.io/atlas-composer/data/${choice.atlas}-territories-10m.json`).then((r) => r.json());
+    const territories = topojson.feature(topology, topology.objects.territories);
+  </script>
+  <script id="5" type="module">
+    const territoryOptions = new Map(neutral.territories.map((nt) => {
+      const meta = config.territories.find((t) => t.code === nt.code);
+      return [`${meta?.name ?? nt.code} (${nt.code})`, nt.code];
+    }));
+    const selectedCode = view(Inputs.select(territoryOptions, {label: "Inspect territory"}));
+  </script>
+  <script id="6" type="text/markdown">
+    ## PROJ pipelines from `describeComposite`
+
+    Each territory in `describeComposite(config)` gets a PROJ pipeline from longitude and latitude in degrees to canvas pixels (y axis down), plus a closed pixel `clip` ring. Select a territory above to highlight its frame and inspect its exact pipeline and commands.
+  </script>
+  <script id="7" type="module">
+    const selectedNeutral = neutral.territories.find((t) => t.code === selectedCode) ?? neutral.territories[0];
+    const selectedMeta = config.territories.find((t) => t.code === selectedNeutral.code);
+    const selectedSub = subProjections.get(selectedNeutral.code);
+
+    // Pick a sample geographic point near the center of the territory bounds
+    const sampleLonLat = (() => {
+      const b = selectedNeutral.bounds;
+      if (!b) return [0, 0];
+      const [[w, s], [e, n]] = b;
+      const lon = w <= e ? (w + e) / 2 : (((w + e + 360) / 2 + 180) % 360) - 180;
+      return [Number(lon.toFixed(2)), Number(((s + n) / 2).toFixed(2))];
+    })();
+    const samplePx = selectedSub?.(sampleLonLat);
+
+    const svg = d3.create("svg")
+      .attr("viewBox", [0, 0, width, height])
+      .style("max-width", "100%")
+      .style("height", "auto")
+      .style("background", "#ffffff");
+
+    for (const nt of neutral.territories) {
+      const sub = subProjections.get(nt.code);
+      if (!sub) continue;
+      const isSelected = nt.code === selectedNeutral.code;
+      const path = d3.geoPath(sub);
+      const [[x0, y0], , [x1, y1]] = nt.clip;
+
+      const g = svg.append("g");
+      g.append("rect")
+        .attr("x", x0).attr("y", y0).attr("width", x1 - x0).attr("height", y1 - y0)
+        .attr("fill", isSelected ? "#eff6ff" : "#f8fafc");
+
+      const feat = territories.features.find((f) => f.properties.code === nt.code);
+      if (feat) {
+        g.append("path")
+          .attr("d", path(feat))
+          .attr("fill", isSelected ? "#93c5fd" : "#e2e8f0")
+          .attr("stroke", isSelected ? "#1d4ed8" : "#64748b")
+          .attr("stroke-width", isSelected ? 1 : 0.7);
+      }
+
+      g.append("polygon")
+        .attr("points", nt.clip.map((p) => p.join(",")).join(" "))
+        .attr("fill", "none")
+        .attr("stroke", isSelected ? "#2563eb" : "#cbd5e1")
+        .attr("stroke-width", isSelected ? 2 : 1);
+    }
+
+    if (samplePx) {
+      svg.append("circle").attr("cx", samplePx[0]).attr("cy", samplePx[1]).attr("r", 4.5).attr("fill", "#dc2626").attr("stroke", "#ffffff").attr("stroke-width", 1.5);
+      svg.append("text")
+        .attr("x", samplePx[0] + 8)
+        .attr("y", samplePx[1] + 4)
+        .attr("font-family", "ui-monospace, monospace")
+        .attr("font-size", 10.5)
+        .attr("fill", "#991b1b")
+        .style("paint-order", "stroke")
+        .style("stroke", "rgba(255,255,255,0.92)")
+        .style("stroke-width", "3px")
+        .text(`(${samplePx[0].toFixed(1)}, ${samplePx[1].toFixed(1)}) px`);
+    }
+
+    display(svg.node());
+  </script>
+  <script id="8" type="module">
+    const formattedPipeline = selectedNeutral.pipeline.replaceAll(" +step ", "\n  +step ");
+    const [lon, lat] = sampleLonLat;
+    const expectedText = samplePx ? `Expected canvas pixel from D3: (${samplePx[0].toFixed(2)}, ${samplePx[1].toFixed(2)})` : "";
+    const ogrPipeline = selectedNeutral.pipeline.replace("+proj=pipeline", "+proj=pipeline +step +proj=axisswap +order=2,1") + " +step +proj=axisswap +order=2,1";
+
+    const box = document.createElement("div");
+    box.style.fontFamily = "system-ui, sans-serif";
+    box.style.fontSize = "13px";
+    box.style.display = "grid";
+    box.style.gap = "12px";
+
+    const makeBlock = (heading, code) => {
+      const sec = document.createElement("div");
+      const h = document.createElement("div");
+      h.style.fontWeight = "600";
+      h.style.marginBottom = "4px";
+      h.style.color = "#1e293b";
+      h.textContent = heading;
+      const pre = document.createElement("pre");
+      pre.style.margin = "0";
+      pre.style.padding = "10px 12px";
+      pre.style.background = "#f8fafc";
+      pre.style.border = "1px solid #e2e8f0";
+      pre.style.borderRadius = "6px";
+      pre.style.overflowX = "auto";
+      pre.style.fontSize = "11.5px";
+      pre.style.lineHeight = "1.45";
+      pre.textContent = code;
+      sec.append(h, pre);
+      return sec;
+    };
+
+    box.append(
+      makeBlock(`PROJ pipeline for ${selectedMeta?.name ?? selectedNeutral.code} (${selectedNeutral.code})`, formattedPipeline),
+      makeBlock(`Test with PROJ cct (${expectedText})`, `echo "${lon} ${lat} 0 0" | cct -d 4 ${selectedNeutral.pipeline}`),
+      makeBlock("Use in Python with pyproj", `from pyproj import Transformer\n\nt = Transformer.from_pipeline(${JSON.stringify(selectedNeutral.pipeline)})\nx, y = t.transform(${lon}, ${lat})\nprint(round(x, 2), round(y, 2))`),
+      makeBlock("Reproject GeoJSON with GDAL ogr2ogr (lat/lon axis swap)", `ogr2ogr -ct "${ogrPipeline}" out.geojson in.geojson`)
+    );
+    display(box);
+  </script>
+  <script id="9" type="text/markdown">
+    ## Composed GeoJSON in Web Mercator (QGIS, tippecanoe, MapLibre)
+
+    Tools like QGIS, tippecanoe and MapLibre expect coordinates in geographic degrees projected onto Web Mercator (EPSG:3857). The CLI command `npx atlas-composer compose <preset>` projects every territory onto the canvas plane and applies the inverse of Web Mercator so that the longer canvas side spans 360° of longitude centered on `(0°, 0°)` :
+
+    ```bash
+    npx atlas-composer compose france-standard --out france-standard.geojson
+    npx atlas-composer describe france-standard > france-standard.proj.json
+    ```
+
+    Below, the exact same inverse Web Mercator formula maps the composite canvas pixels into pseudo-geographic coordinates and draws them in planar Web Mercator (EPSG:3857, equivalent to opening the file in QGIS or MapLibre with `renderWorldCopies: false`). Hover the map to compare the composed EPSG:4326 degrees stored in the GeoJSON with the canvas pixels.
+  </script>
+  <script id="10" type="module">
+    const DEGREES = 180 / Math.PI;
+    const k = 2 * Math.PI / Math.max(width, height);
+    const toLonLat = ([x, y]) => [
+      (x - width / 2) * k * DEGREES,
+      (2 * Math.atan(Math.exp((height / 2 - y) * k)) - Math.PI / 2) * DEGREES
+    ];
+    const fromLonLat = ([lon, lat]) => [
+      width / 2 + (lon / DEGREES) / k,
+      height / 2 - Math.log(Math.tan(Math.PI / 4 + (lat / DEGREES) / 2)) / k
+    ];
+
+    // Planar EPSG:3857 path (straight segments, as QGIS and MapLibre draw a composed GeoJSON)
+    const pad = 26;
+    const sx = (width - 2 * pad) / width;
+    const sy = (height - 2 * pad) / height;
+    const s = Math.min(sx, sy);
+    const ox = (width - width * s) / 2;
+    const oy = (height - height * s) / 2;
+    const planar3857 = d3.geoTransform({
+      point(lon, lat) {
+        const [x, y] = fromLonLat([lon, lat]);
+        this.stream.point(ox + x * s, oy + y * s);
+      }
+    });
+    const wmPath = d3.geoPath(planar3857);
+
+    const svg = d3.create("svg")
+      .attr("viewBox", [0, 0, width, height + 26])
+      .style("max-width", "100%")
+      .style("height", "auto")
+      .style("background", "#ffffff");
+
+    const [, maxLat] = toLonLat([width / 2, 0]);
+    const minLat = -maxLat;
+
+    // Draw the EPSG:4326 -> EPSG:3857 pseudo-coordinate grid of the composed GeoJSON file
+    for (let lon = -180; lon <= 180; lon += 30) {
+      const [x, y0] = fromLonLat([lon, maxLat]);
+      const [, y1] = fromLonLat([lon, minLat]);
+      svg.append("line")
+        .attr("x1", ox + x * s).attr("y1", oy + y0 * s)
+        .attr("x2", ox + x * s).attr("y2", oy + y1 * s)
+        .attr("stroke", lon === 0 ? "#cbd5e1" : "#f1f5f9")
+        .attr("stroke-width", lon === 0 ? 1 : 0.7);
+      if (lon % 60 === 0) {
+        svg.append("text")
+          .attr("x", ox + x * s).attr("y", oy + y0 * s - 6)
+          .attr("text-anchor", "middle")
+          .attr("font-family", "ui-monospace, monospace").attr("font-size", 8.5).attr("fill", "#64748b")
+          .text(`${lon}°`);
+      }
+    }
+    for (let lat = -60; lat <= 60; lat += 30) {
+      if (lat < minLat || lat > maxLat) continue;
+      const [x0, y] = fromLonLat([-180, lat]);
+      const [x1] = fromLonLat([180, lat]);
+      svg.append("line")
+        .attr("x1", ox + x0 * s).attr("y1", oy + y * s)
+        .attr("x2", ox + x1 * s).attr("y2", oy + y * s)
+        .attr("stroke", lat === 0 ? "#cbd5e1" : "#f1f5f9")
+        .attr("stroke-width", lat === 0 ? 1 : 0.7);
+    }
+
+    svg.append("rect")
+      .attr("x", ox).attr("y", oy).attr("width", width * s).attr("height", height * s)
+      .attr("fill", "none").attr("stroke", "#cbd5e1").attr("stroke-dasharray", "4,3");
+
+    const defs = svg.append("defs");
+    for (const [idx, nt] of neutral.territories.entries()) {
+      const sub = subProjections.get(nt.code);
+      if (!sub) continue;
+      const clipId = `wm-clip-${idx}`;
+      const clipPoly = {type: "Feature", geometry: {type: "Polygon", coordinates: [nt.clip.map(toLonLat)]}};
+      defs.append("clipPath").attr("id", clipId).append("path").attr("d", wmPath(clipPoly));
+
+      svg.append("path").attr("d", wmPath(clipPoly)).attr("fill", "#f8fafc").attr("stroke", "#94a3b8").attr("stroke-width", 0.9);
+
+      const feat = territories.features.find((f) => f.properties.code === nt.code);
+      if (feat) {
+        const composedStream = {
+          stream(out) {
+            return sub.stream({
+              point(x, y) {
+                const [mlon, mlat] = toLonLat([x, y]);
+                const [wx, wy] = fromLonLat([mlon, mlat]);
+                out.point(ox + wx * s, oy + wy * s);
+              },
+              lineStart: () => out.lineStart(),
+              lineEnd: () => out.lineEnd(),
+              polygonStart: () => out.polygonStart(),
+              polygonEnd: () => out.polygonEnd(),
+              sphere: () => out.sphere?.()
+            });
+          }
+        };
+        svg.append("path")
+          .attr("clip-path", `url(#${clipId})`)
+          .attr("d", d3.geoPath(composedStream)(feat))
+          .attr("fill", "#bfdbfe")
+          .attr("stroke", "#1d4ed8")
+          .attr("stroke-width", 0.65);
+      }
+    }
+
+    const readout = svg.append("text")
+      .attr("x", 12)
+      .attr("y", height + 16)
+      .attr("font-family", "ui-monospace, monospace")
+      .attr("font-size", 11)
+      .attr("fill", "#1e293b")
+      .text("Hover to compare composed GeoJSON degrees (EPSG:4326 -> EPSG:3857) with canvas pixels");
+
+    svg.on("pointermove", (event) => {
+      const [mx, my] = d3.pointer(event);
+      const px = (mx - ox) / s;
+      const py = (my - oy) / s;
+      if (px < 0 || px > width || py < 0 || py > height) return;
+      const [mlon, mlat] = toLonLat([px, py]);
+      readout.text(`Composed GeoJSON: ${mlon.toFixed(2)}°, ${mlat.toFixed(2)}°  |  Canvas pixel: (${px.toFixed(1)}, ${py.toFixed(1)})`);
+    });
+
+    display(svg.node());
+  </script>
+  <script id="11" type="text/markdown">
+    ## Sources
+
+    - Neutral PROJ pipelines and CLI: [`@atlas-composer/projection-loader`](https://www.npmjs.com/package/@atlas-composer/projection-loader), [`@atlas-composer/cli`](https://www.npmjs.com/package/@atlas-composer/cli) and [Atlas composer](https://shallowred.github.io/atlas-composer/) (MIT license).
+    - Coastlines: [Natural Earth 10m](https://www.naturalearthdata.com/) (public domain).
+  </script>
+</notebook>

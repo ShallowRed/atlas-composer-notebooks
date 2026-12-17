@@ -1,0 +1,259 @@
+<!doctype html>
+<notebook theme="air">
+  <title>Mapping France and its overseas territories: scales, projections and trade-offs</title>
+  <script id="1" type="text/markdown">
+    # Mapping France and its overseas territories: scales, projections and trade-offs
+
+    Showing metropolitan France and its overseas territories on one map requires three decisions: which territories to include, which projection to use for each one, and which scale to give each inset. This notebook compares the three French presets of [Atlas composer](https://shallowred.github.io/atlas-composer/) on public data (INSEE 2022, Etalab 2024 and Natural Earth), measures the gap between real area and drawn area, and lets you adjust the scales directly in the JSON configuration.
+  </script>
+  <script id="2" type="module">
+    import {getPreset} from "npm:@atlas-composer/preset-library@3.0.0";
+    import {ProjectionLoader} from "npm:@atlas-composer/projection-loader@3.5.1";
+    import {d3ProjectionFactories} from "npm:@atlas-composer/projection-loader@3.5.1/helpers";
+    import * as topojson from "npm:topojson-client@3.1.0";
+  </script>
+  <script id="3" type="module">
+    const presetChoice = view(Inputs.radio(new Map([
+      ["Standard (6 territories, ×1 scale)", "france-standard"],
+      ["Proportional (14 territories, ×1 scale)", "france-proportional"],
+      ["Readability-adjusted (12 territories, ×0.06 to ×5)", "france-pseudo-d3cp"]
+    ]), {label: "Preset", value: "france-standard"}));
+  </script>
+  <script id="4" type="module">
+    const layerChoice = view(Inputs.radio(new Map([
+      ["Population density by department (INSEE 2022)", "density"],
+      ["All French territories (Natural Earth 10m)", "territories"]
+    ]), {label: "Layer", value: "density"}));
+  </script>
+  <script id="5" type="module">
+    const config = await getPreset(presetChoice);
+    const loader = new ProjectionLoader();
+    loader.registerAll(d3ProjectionFactories);
+    const {width, height} = config.canvasDimensions;
+    const projection = loader.load(config, {width, height});
+    const subProjections = loader.createSubProjections(config, {scale: config.referenceScale, translate: [width / 2, height / 2]});
+  </script>
+  <script id="6" type="module">
+    const deptTopology = await fetch("https://shallowred.github.io/atlas-composer/examples/france-departements.json").then((r) => r.json());
+    const departements = topojson.feature(deptTopology, deptTopology.objects.entities);
+    const territoryTopology = await fetch("https://shallowred.github.io/atlas-composer/data/france-territories-10m.json").then((r) => r.json());
+    const territories = topojson.feature(territoryTopology, territoryTopology.objects.territories);
+  </script>
+  <script id="7" type="module">
+    const thresholds = [20, 50, 100, 300, 1000];
+    const palette = ["#cde2fb", "#9ec5f4", "#6da7ec", "#2a78d6", "#1c5cab", "#0d366b"];
+    const color = d3.scaleThreshold().domain(thresholds).range(palette);
+    const shortNames = {
+      "FR-GP": "Guadeloupe", "FR-MQ": "Martinique", "FR-GF": "French Guiana",
+      "FR-RE": "Réunion", "FR-YT": "Mayotte", "FR-MF": "Saint-Martin",
+      "FR-BL": "St-Barthélemy", "FR-PM": "St-Pierre & Miq.", "FR-WF": "Wallis & Futuna",
+      "FR-PF": "French Polynesia", "FR-PF-2": "Polynesia (outer)", "FR-NC": "New Caledonia",
+      "FR-TF": "TAAF"
+    };
+
+    const svg = d3.create("svg")
+      .attr("viewBox", [0, 0, width, height])
+      .style("max-width", "100%")
+      .style("height", "auto");
+
+    const path = d3.geoPath(projection);
+    svg.append("path")
+      .attr("d", path({type: "Sphere"}))
+      .attr("fill", "#f8fafc")
+      .attr("stroke", "#cbd5e1");
+
+    if (layerChoice === "density") {
+      svg.append("g")
+        .selectAll("path")
+        .data(departements.features)
+        .join("path")
+        .attr("d", path)
+        .attr("fill", (d) => d.properties.density != null ? color(d.properties.density) : "#e2e8f0")
+        .attr("stroke", "#ffffff")
+        .attr("stroke-width", 0.45)
+        .append("title")
+        .text((d) => `${d.properties.name} (${d.properties.code}): ${d.properties.density} pop./km² (${d.properties.population.toLocaleString("en-US")} pop.)`);
+    } else {
+      svg.append("g")
+        .selectAll("path")
+        .data(territories.features)
+        .join("path")
+        .attr("d", path)
+        .attr("fill", "#dbeafe")
+        .attr("stroke", "#1e3a8a")
+        .attr("stroke-width", 0.6)
+        .append("title")
+        .text((d) => `${d.properties.name ?? d.properties.code} (${d.properties.code})`);
+    }
+
+    for (const territory of config.territories) {
+      if (territory.code === "FR-MET") continue;
+      const sub = subProjections.get(territory.code);
+      const extent = sub?.clipExtent?.();
+      if (!extent) continue;
+      const [[x0, y0], [x1, y1]] = extent;
+      const mult = territory.projection.parameters.scaleMultiplier ?? 1;
+      const label = `${shortNames[territory.code] ?? territory.name} (×${mult})`;
+      svg.append("text")
+        .attr("x", x0 + 3)
+        .attr("y", Math.min(height - 3, y1 - 3))
+        .attr("font-family", "system-ui, sans-serif")
+        .attr("font-size", 8.5)
+        .attr("fill", "#334155")
+        .text(label);
+    }
+
+    const wrapper = document.createElement("div");
+    if (layerChoice === "density") {
+      wrapper.appendChild(Plot.legend({
+        color: {type: "threshold", domain: thresholds, range: palette},
+        label: "Population density (people/km²)"
+      }));
+    }
+    wrapper.appendChild(svg.node());
+    display(wrapper);
+  </script>
+  <script id="8" type="text/markdown">
+    In population density (sequential scale: 20, 50, 100, 300 and 1,000 people/km²), French Guiana stands at 3.5 people/km² while Mayotte reaches 817.2 people/km². At `×1` scale (`france-standard` and `france-proportional`), French Guiana keeps its true relative size next to metropolitan France while Mayotte stays tiny. In the readability-adjusted preset (`france-pseudo-d3cp`), French Guiana shrinks to `×0.6`, Martinique and Mayotte grow to `×1.6`, and Saint-Barthélemy scales up to `×5`.
+
+    ## Measuring real area against drawn area
+
+    The chart below compares, for each visible territory in the selected preset, the drawn screen area (square pixels per square kilometer) with that of metropolitan France (`1×` reference line, log scale). A point to the right of `1×` shows a territory enlarged relative to the mainland; a point to the left shows a territory shrunk.
+  </script>
+  <script id="9" type="module">
+    const EARTH_RADIUS_KM = 6371;
+    const displayNames = {
+      "FR-MET": "Metropolitan France", "FR-GP": "Guadeloupe", "FR-MQ": "Martinique",
+      "FR-GF": "French Guiana", "FR-RE": "Réunion", "FR-YT": "Mayotte",
+      "FR-MF": "Saint-Martin", "FR-BL": "Saint-Barthélemy", "FR-PM": "Saint-Pierre and Miquelon",
+      "FR-WF": "Wallis and Futuna", "FR-PF": "French Polynesia",
+      "FR-PF-2": "French Polynesia (outer islands)", "FR-NC": "New Caledonia", "FR-TF": "French Southern Territories"
+    };
+    const fmt = (v) => (v < 0.01 ? v.toFixed(4) : v.toFixed(2)) + "×";
+    const byCode = new Map(territories.features.map((f) => [f.properties.code, f]));
+    const rawMetrics = config.territories.flatMap((t) => {
+      const sub = subProjections.get(t.code);
+      const feat = byCode.get(t.code);
+      if (!sub || !feat) return [];
+      const realKm2 = d3.geoArea(feat) * EARTH_RADIUS_KM * EARTH_RADIUS_KM;
+      const drawnPx2 = d3.geoPath(sub).area(feat);
+      if (realKm2 <= 0 || drawnPx2 <= 0) return [];
+      return [{
+        code: t.code,
+        name: displayNames[t.code] ?? t.name,
+        scaleMultiplier: t.projection.parameters.scaleMultiplier ?? 1,
+        realKm2,
+        pxPerKm2: drawnPx2 / realKm2
+      }];
+    });
+    const metro = rawMetrics.find((m) => m.code === "FR-MET");
+    const metrics = rawMetrics
+      .map((m) => ({
+        ...m,
+        areaRatio: metro ? m.pxPerKm2 / metro.pxPerKm2 : 1
+      }))
+      .sort((a, b) => b.areaRatio - a.areaRatio);
+
+    const minX = Math.min(0.25, d3.min(metrics, (d) => d.areaRatio) * 0.1);
+    const maxX = Math.max(4, d3.max(metrics, (d) => d.areaRatio) * 2.2);
+
+    display(Plot.plot({
+      width: 760,
+      height: Math.max(220, metrics.length * 28 + 60),
+      marginLeft: 230,
+      marginRight: 70,
+      x: {
+        type: "log",
+        domain: [minX, maxX],
+        grid: true,
+        label: "Drawn area relative to metropolitan France (1× = equal area per km²)",
+        tickFormat: (d) => `${d}×`
+      },
+      y: {
+        label: null,
+        domain: metrics.map((d) => d.name)
+      },
+      marks: [
+        Plot.ruleX([1], {stroke: "#334155", strokeDasharray: "3,3"}),
+        Plot.link(metrics, {
+          x1: 1, x2: "areaRatio", y1: "name", y2: "name",
+          stroke: (d) => d.areaRatio >= 1 ? "#2563eb" : "#ea580c",
+          strokeWidth: 3
+        }),
+        Plot.dot(metrics, {
+          x: "areaRatio", y: "name", r: 4.5,
+          fill: (d) => d.areaRatio >= 1 ? "#1d4ed8" : "#c2410c",
+          title: (d) => `${d.name}\nScale multiplier: ×${d.scaleMultiplier}\nDrawn area ratio: ${fmt(d.areaRatio)}`
+        }),
+        Plot.text(metrics, {
+          filter: (d) => d.areaRatio >= 1,
+          x: "areaRatio", y: "name",
+          text: (d) => fmt(d.areaRatio),
+          dx: 8, textAnchor: "start", fontSize: 10, fill: "#334155"
+        }),
+        Plot.text(metrics, {
+          filter: (d) => d.areaRatio < 1,
+          x: "areaRatio", y: "name",
+          text: (d) => fmt(d.areaRatio),
+          dx: -8, textAnchor: "end", fontSize: 10, fill: "#334155"
+        })
+      ]
+    }));
+  </script>
+  <script id="10" type="text/markdown">
+    ## Adjusting scales in the JSON
+
+    Every Atlas composer configuration is a JSON object. The two sliders below change `scaleMultiplier` on `france-standard` and reload the composite projection on the fly with `ProjectionLoader`. To design or adjust the full layout visually, open the [Atlas composer](https://shallowred.github.io/atlas-composer/) editor.
+  </script>
+  <script id="11" type="module">
+    const guyaneScale = view(Inputs.range([0.4, 1.5], {label: "French Guiana scale", step: 0.05, value: 1}));
+  </script>
+  <script id="12" type="module">
+    const islandsScale = view(Inputs.range([0.8, 3], {label: "Islands scale (Guadeloupe, Martinique, Réunion, Mayotte)", step: 0.1, value: 1}));
+  </script>
+  <script id="13" type="module">
+    const baseStandard = await getPreset("france-standard");
+    const customConfig = structuredClone(baseStandard);
+    for (const territory of customConfig.territories) {
+      if (territory.code === "FR-GF") {
+        territory.projection.parameters.scaleMultiplier = guyaneScale;
+      } else if (["FR-GP", "FR-MQ", "FR-RE", "FR-YT"].includes(territory.code)) {
+        territory.projection.parameters.scaleMultiplier = islandsScale;
+      }
+    }
+    const {width: cw, height: ch} = customConfig.canvasDimensions;
+    const customProjection = loader.load(customConfig, {width: cw, height: ch});
+    const customPath = d3.geoPath(customProjection);
+
+    const svg = d3.create("svg")
+      .attr("viewBox", [0, 0, cw, ch])
+      .style("max-width", "100%")
+      .style("height", "auto");
+
+    svg.append("path")
+      .attr("d", customPath({type: "Sphere"}))
+      .attr("fill", "#f8fafc")
+      .attr("stroke", "#cbd5e1");
+
+    svg.append("g")
+      .selectAll("path")
+      .data(departements.features)
+      .join("path")
+      .attr("d", customPath)
+      .attr("fill", (d) => d.properties.density != null ? color(d.properties.density) : "#e2e8f0")
+      .attr("stroke", "#ffffff")
+      .attr("stroke-width", 0.45)
+      .append("title")
+      .text((d) => `${d.properties.name} (${d.properties.code}): ${d.properties.density} pop./km²`);
+
+    display(svg.node());
+  </script>
+  <script id="14" type="text/markdown">
+    ## Sources
+
+    - Population data: [INSEE, 2022 reference populations](https://www.insee.fr/fr/statistiques/8290591) and [INSEE, Mayotte population estimate on 1 January 2022](https://www.insee.fr/fr/statistiques/serie/001760180).
+    - Department boundaries: [Etalab, 2024 administrative boundaries](https://www.data.gouv.fr/fr/datasets/contours-administratifs/) (Licence Ouverte 2.0).
+    - Full French territory outlines: [Natural Earth 10m](https://www.naturalearthdata.com/) (public domain).
+    - Projections and editor: [Atlas composer](https://shallowred.github.io/atlas-composer/), [`@atlas-composer/preset-library`](https://www.npmjs.com/package/@atlas-composer/preset-library) and [`@atlas-composer/projection-loader`](https://www.npmjs.com/package/@atlas-composer/projection-loader) (MIT license).
+  </script>
+</notebook>

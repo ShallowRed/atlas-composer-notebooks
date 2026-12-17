@@ -1,0 +1,274 @@
+<!doctype html>
+<notebook theme="air">
+  <title>From the Free World editor to Observable: custom zones in JSON</title>
+  <script id="1" type="text/markdown">
+    # From the Free World editor to Observable: custom zones in JSON
+
+    The Free World mode of [Atlas composer](https://shallowred.github.io/atlas-composer/) lets you trace any boxes on the globe, choose a projection and scale for each zone, optionally set a main map under zoomed insets, and export the layout as a JSON file. This notebook loads Free World JSON configurations with [`@atlas-composer/projection-loader`](https://www.npmjs.com/package/@atlas-composer/projection-loader), draws the main map under its insets with their outlines, and lets you paste or edit your own exported JSON live.
+  </script>
+  <script id="2" type="module">
+    import {ProjectionLoader, validateConfig} from "npm:@atlas-composer/projection-loader@3.5.1";
+    import {d3ProjectionFactories} from "npm:@atlas-composer/projection-loader@3.5.1/helpers";
+    import * as topojson from "npm:topojson-client@3.1.0";
+  </script>
+  <script id="3" type="module">
+    const samples = new Map([
+      ["Europe with zoomed insets (main map + 3 insets)", {
+        version: "1.1",
+        metadata: {atlasId: "world", atlasName: "World", exportDate: "2026-12-17T12:00:00.000Z", createdWith: "Atlas Composer"},
+        referenceScale: 1050,
+        canvasDimensions: {width: 840, height: 520},
+        territories: [
+          {
+            code: "ZZ-1", name: "Strait of Dover",
+            projection: {id: "conic-conformal", family: "CONIC", parameters: {rotate: [-0.7, 0, 0], center: [0, 50.8], parallels: [50, 51.5], scaleMultiplier: 2.6}},
+            layout: {translateOffset: [-300, -165], pixelClipExtent: [-105, -75, 105, 75]},
+            bounds: [[-2.2, 49.4], [3.6, 52.1]]
+          },
+          {
+            code: "ZZ-2", name: "Corsica and Sardinia",
+            projection: {id: "mercator", family: "CYLINDRICAL", parameters: {center: [9.1, 40.9], scaleMultiplier: 1.55}},
+            layout: {translateOffset: [-325, 155], pixelClipExtent: [-80, -85, 80, 85]},
+            bounds: [[7.8, 38.6], [10.4, 43.2]]
+          },
+          {
+            code: "ZZ-3", name: "Aegean and Bosporus",
+            projection: {id: "conic-conformal", family: "CONIC", parameters: {rotate: [-26.3, 0, 0], center: [0, 38.6], parallels: [36.5, 40.7], scaleMultiplier: 1.45}},
+            layout: {translateOffset: [295, -165], pixelClipExtent: [-110, -80, 110, 80]},
+            bounds: [[22.5, 35.4], [30.2, 41.8]]
+          },
+          {
+            code: "ZZ-4", name: "Europe (main map)",
+            projection: {id: "conic-conformal", family: "CONIC", parameters: {rotate: [-10, 0, 0], center: [0, 48.5], parallels: [40, 56], scaleMultiplier: 1}},
+            layout: {translateOffset: [0, 0], pixelClipExtent: [-420, -260, 420, 260]},
+            bounds: [[-180, -90], [180, 90]]
+          }
+        ]
+      }],
+      ["North Atlantic islands (4 zones, 3 projection families)", {
+        version: "1.1",
+        metadata: {atlasId: "world", atlasName: "World", exportDate: "2026-12-17T12:00:00.000Z", createdWith: "Atlas Composer"},
+        referenceScale: 1200,
+        canvasDimensions: {width: 840, height: 460},
+        territories: [
+          {
+            code: "ZZ-1", name: "Greenland",
+            projection: {id: "azimuthal-equal-area", family: "AZIMUTHAL", parameters: {rotate: [42, -72, 0], scaleMultiplier: 0.48}},
+            layout: {translateOffset: [-250, 0], pixelClipExtent: [-150, -210, 150, 210]},
+            bounds: [[-74, 59], [-11, 84]]
+          },
+          {
+            code: "ZZ-2", name: "Iceland",
+            projection: {id: "conic-conformal", family: "CONIC", parameters: {rotate: [19, 0, 0], center: [0, 65], parallels: [63.7, 66.3], scaleMultiplier: 2.3}},
+            layout: {translateOffset: [130, -105], pixelClipExtent: [-190, -105, 190, 105]},
+            bounds: [[-25, 63], [-13, 67]]
+          },
+          {
+            code: "ZZ-3", name: "Faroe Islands",
+            projection: {id: "mercator", family: "CYLINDRICAL", parameters: {center: [-6.95, 61.9], scaleMultiplier: 3.4}},
+            layout: {translateOffset: [25, 120], pixelClipExtent: [-85, -90, 85, 90]},
+            bounds: [[-7.8, 61.3], [-6.2, 62.45]]
+          },
+          {
+            code: "ZZ-4", name: "Azores",
+            projection: {id: "mercator", family: "CYLINDRICAL", parameters: {center: [-28.1, 38.4], scaleMultiplier: 1.3}},
+            layout: {translateOffset: [230, 120], pixelClipExtent: [-90, -90, 90, 90]},
+            bounds: [[-31.5, 36.8], [-24.8, 39.9]]
+          }
+        ]
+      }]
+    ]);
+    const sampleConfig = view(Inputs.radio(samples, {label: "Sample composition", value: samples.values().next().value}));
+  </script>
+  <script id="4" type="module">
+    const jsonText = view(Inputs.textarea({
+      label: "Atlas composer JSON (edit values or paste an export)",
+      value: JSON.stringify(sampleConfig, null, 2),
+      rows: 10,
+      monospace: true
+    }));
+  </script>
+  <script id="5" type="module">
+    const worldTopology = await fetch("https://shallowred.github.io/atlas-composer/data/world-territories-50m.json").then((r) => r.json());
+    const worldLand = topojson.feature(worldTopology, worldTopology.objects.territories);
+    const places = await fetch("https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_50m_populated_places_simple.geojson").then((r) => r.json());
+  </script>
+  <script id="6" type="module">
+    function parseAndValidate(text) {
+      let parsed;
+      try {
+        parsed = JSON.parse(text);
+      } catch (err) {
+        return {valid: false, config: null, errors: [{path: "$", message: err.message}]};
+      }
+      const check = validateConfig(parsed);
+      return {valid: check.valid, config: check.valid ? parsed : null, errors: check.errors, warnings: check.warnings};
+    }
+    const validation = parseAndValidate(jsonText);
+    const status = document.createElement("div");
+    status.style.fontFamily = "system-ui, sans-serif";
+    status.style.fontSize = "13px";
+    status.style.padding = "8px 12px";
+    status.style.borderRadius = "6px";
+    if (validation.valid) {
+      const {width, height} = validation.config.canvasDimensions;
+      status.style.background = "#ecfdf5";
+      status.style.color = "#065f46";
+      status.style.border = "1px solid #a7f3d0";
+      status.textContent = `Valid configuration (v${validation.config.version}, ${validation.config.territories.length} zones, ${width}×${height} px)`;
+    } else {
+      status.style.background = "#fef2f2";
+      status.style.color = "#991b1b";
+      status.style.border = "1px solid #fecaca";
+      status.textContent = `Invalid configuration: ${validation.errors.map((e) => `${e.path}: ${e.message}`).join(" | ")}`;
+    }
+    display(status);
+  </script>
+  <script id="7" type="module">
+    if (!validation.valid) {
+      display(document.createTextNode("Fix the JSON above to render the map."));
+    } else {
+      const config = validation.config;
+      const loader = new ProjectionLoader();
+      loader.registerAll(d3ProjectionFactories);
+      const {width, height} = config.canvasDimensions;
+      const subProjections = loader.createSubProjections(config, {
+        scale: config.referenceScale,
+        translate: [width / 2, height / 2]
+      });
+
+      const isWorldBox = (b) => Array.isArray(b) && b.flat().every((v, i) => v === [-180, -90, 180, 90][i]);
+      const boxOutline = ([[west, south], [east, north]]) => {
+        const end = east < west ? east + 360 : east;
+        const steps = Math.max(1, Math.ceil((end - west) / 1));
+        const along = (lat, from, to) => Array.from({length: steps + 1}, (_, i) => [from + (to - from) * i / steps, lat]);
+        return {type: "LineString", coordinates: [...along(north, west, end), ...along(south, end, west), [west, north]]};
+      };
+
+      // Draw world-spanning main map first, then insets on top so inset backgrounds mask the main map
+      const mainZones = config.territories.filter((t) => isWorldBox(t.bounds));
+      const insetZones = config.territories.filter((t) => !isWorldBox(t.bounds));
+      const ordered = [...mainZones, ...insetZones];
+
+      const svg = d3.create("svg")
+        .attr("viewBox", [0, 0, width, height])
+        .style("max-width", "100%")
+        .style("height", "auto")
+        .style("background", "#ffffff");
+
+      const graticule = d3.geoGraticule10();
+      const majorPlaces = places.features.filter((f) => (f.properties.scalerank ?? 10) <= 5);
+
+      for (const territory of ordered) {
+        const sub = subProjections.get(territory.code);
+        if (!sub) continue;
+        const extent = sub.clipExtent?.() ?? [[0, 0], [width, height]];
+        const [[x0, y0], [x1, y1]] = extent;
+        const path = d3.geoPath(sub);
+        const isMain = isWorldBox(territory.bounds);
+
+        const g = svg.append("g");
+        g.append("rect")
+          .attr("x", x0)
+          .attr("y", y0)
+          .attr("width", x1 - x0)
+          .attr("height", y1 - y0)
+          .attr("fill", isMain ? "#f1f5f9" : "#f8fafc");
+
+        g.append("path")
+          .attr("d", path(graticule))
+          .attr("fill", "none")
+          .attr("stroke", "#cbd5e1")
+          .attr("stroke-width", 0.4);
+
+        g.append("path")
+          .attr("d", path(worldLand))
+          .attr("fill", isMain ? "#e2e8f0" : "#dbeafe")
+          .attr("stroke", isMain ? "#64748b" : "#1e3a8a")
+          .attr("stroke-width", isMain ? 0.55 : 0.7);
+
+        if (isMain) {
+          for (const inset of insetZones) {
+            if (!inset.bounds) continue;
+            g.append("path")
+              .attr("d", path(boxOutline(inset.bounds)))
+              .attr("fill", "rgba(37, 99, 235, 0.08)")
+              .attr("stroke", "#2563eb")
+              .attr("stroke-width", 1.1)
+              .attr("stroke-dasharray", "4,2");
+          }
+        } else {
+          for (const city of majorPlaces) {
+            const xy = sub(city.geometry.coordinates);
+            if (xy && xy[0] >= x0 + 4 && xy[0] <= x1 - 4 && xy[1] >= y0 + 4 && xy[1] <= y1 - 4) {
+              g.append("circle")
+                .attr("cx", xy[0])
+                .attr("cy", xy[1])
+                .attr("r", 2)
+                .attr("fill", "#1d4ed8")
+                .append("title")
+                .text(city.properties.name);
+            }
+          }
+        }
+
+        g.append("rect")
+          .attr("x", x0)
+          .attr("y", y0)
+          .attr("width", x1 - x0)
+          .attr("height", y1 - y0)
+          .attr("fill", "none")
+          .attr("stroke", isMain ? "#cbd5e1" : "#475569")
+          .attr("stroke-width", isMain ? 1 : 1.2);
+
+        const label = typeof territory.name === "string" ? territory.name : (territory.name?.en ?? territory.code);
+        const mult = territory.projection.parameters.scaleMultiplier ?? 1;
+        const text = g.append("text")
+          .attr("x", isMain ? (x0 + x1) / 2 : x0 + 6)
+          .attr("y", isMain ? y1 - 20 : y0 + 13)
+          .attr("text-anchor", isMain ? "middle" : "start")
+          .attr("font-family", "system-ui, sans-serif")
+          .style("paint-order", "stroke")
+          .style("stroke", "rgba(255,255,255,0.9)")
+          .style("stroke-width", "3px");
+        text.append("tspan")
+          .attr("font-size", 9.5)
+          .attr("font-weight", 600)
+          .attr("fill", "#1e293b")
+          .text(label);
+        text.append("tspan")
+          .attr("x", isMain ? (x0 + x1) / 2 : x0 + 6)
+          .attr("dy", 11)
+          .attr("font-size", 8.5)
+          .attr("font-weight", 400)
+          .attr("fill", "#475569")
+          .text(`${territory.projection.id} · ×${mult}`);
+      }
+
+      display(svg.node());
+    }
+  </script>
+  <script id="8" type="text/markdown">
+    ## How zone ordering works in the JSON
+
+    In an exported Free World file, every zone carries a user-assigned code (`ZZ-1`, `ZZ-2`, and so on), its `projection`, its `layout` (`translateOffset` and `pixelClipExtent`), and its geographic `bounds`. When a composition includes a main map, its `bounds` span the whole globe (`[[-180, -90], [180, 90]]`) and it sits after its insets in `territories` so that `loader.load` routes points inside an inset's bounds to that inset first. When painting frame backgrounds, the renderer draws the main map first, outlines each inset's geographic box on it, and draws the inset frames on top.
+
+    ## Minimal loader snippet
+
+    Once you export a JSON file from [Atlas composer](https://shallowred.github.io/atlas-composer/), five lines turn it into a reusable D3 or Observable Plot projection:
+
+    ```js
+    import {ProjectionLoader} from "@atlas-composer/projection-loader";
+    import {d3ProjectionFactories} from "@atlas-composer/projection-loader/helpers";
+
+    const loader = new ProjectionLoader();
+    loader.registerAll(d3ProjectionFactories);
+    const projection = loader.load(config, config.canvasDimensions);
+    ```
+
+    ## Sources
+
+    - World coastlines and populated places: [Natural Earth 50m](https://www.naturalearthdata.com/) (public domain).
+    - Editor and loader: [Atlas composer](https://shallowred.github.io/atlas-composer/), [`@atlas-composer/specification`](https://www.npmjs.com/package/@atlas-composer/specification) and [`@atlas-composer/projection-loader`](https://www.npmjs.com/package/@atlas-composer/projection-loader) (MIT license).
+  </script>
+</notebook>

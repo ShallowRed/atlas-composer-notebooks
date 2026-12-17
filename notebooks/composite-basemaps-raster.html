@@ -1,0 +1,118 @@
+<!doctype html>
+<notebook theme="air">
+  <title>Raster basemaps in a composite projection</title>
+  <script id="1" type="text/markdown">
+    # Raster basemaps in a composite projection
+
+    Web maps serve raster tiles in Web Mercator. A composite projection draws each territory in its own projection and its own frame: a conic for mainland Norway, another one for Svalbard. This notebook reprojects raster tiles through each sub-projection of an [Atlas composer](https://shallowred.github.io/atlas-composer/) preset, so the basemap lines up with any data the same preset places.
+
+    Each pixel of the canvas goes back to a longitude and a latitude through the inverse of the projection of its frame, then reads the color of that point in Web Mercator tiles. The imagery is [Sentinel-2 cloudless 2016](https://s2maps.eu) by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2016), CC BY 4.0; the relief is [Natural Earth II](https://www.naturalearthdata.com/) served by OpenFreeMap.
+  </script>
+  <script id="2" type="module">
+    import {getPreset} from "npm:@atlas-composer/preset-library@3.0.0";
+    import {ProjectionLoader} from "npm:@atlas-composer/projection-loader@3.5.1";
+    import {d3ProjectionFactories} from "npm:@atlas-composer/projection-loader@3.5.1/helpers";
+  </script>
+  <script id="3" type="module">
+    const preset = view(Inputs.select(new Map([
+      ["France", "france-standard"],
+      ["Japan", "japan-standard"],
+      ["Norway", "norway-standard"],
+      ["Ecuador", "ecuador-standard"],
+      ["New Zealand", "new-zealand-standard"],
+      ["Portugal", "portugal-standard"],
+      ["Spain", "spain-standard"]
+    ]), {label: "Atlas"}));
+  </script>
+  <script id="4" type="module">
+    const rasterSources = new Map([
+      ["Imagery", {url: "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg", maxZoom: 13}],
+      ["Relief", {url: "https://tiles.openfreemap.org/natural_earth/ne2sr/{z}/{x}/{y}.png", maxZoom: 6}]
+    ]);
+    const source = view(Inputs.radio(rasterSources, {label: "Raster", value: rasterSources.get("Imagery")}));
+  </script>
+  <script id="5" type="module">
+    const config = await getPreset(preset);
+    const loader = new ProjectionLoader();
+    loader.registerAll(d3ProjectionFactories);
+    const {width, height} = config.canvasDimensions;
+    const subProjections = loader.createSubProjections(config, {scale: config.referenceScale, translate: [width / 2, height / 2]});
+    const roleOf = (code) => config.territories.find((t) => t.code === code)?.role;
+    // The primary territory first: a frame drawn later covers the frames under it
+    const frames = [...subProjections]
+      .sort(([a], [b]) => (roleOf(a) === "primary" ? -1 : 0) - (roleOf(b) === "primary" ? -1 : 0))
+      .map(([code, projection]) => ({code, projection, extent: projection.clipExtent?.() ?? [[0, 0], [width, height]]}));
+  </script>
+  <script id="6" type="module">
+    // Web Mercator tile of a point, and the zoom at which a tile pixel covers the ground of one canvas pixel at the center of a frame
+    function tileOf([lon, lat], z) {
+      const n = 2 ** z;
+      const y = Math.max(-85.05, Math.min(85.05, lat)) * Math.PI / 180;
+      return [((lon + 180) / 360 * n), (1 - Math.log(Math.tan(Math.PI / 4 + y / 2)) / Math.PI) / 2 * n];
+    }
+    function zoomOf({projection, extent: [[x0, y0], [x1, y1]]}, pixelRatio, maxZoom) {
+      const center = projection.invert([(x0 + x1) / 2, (y0 + y1) / 2]);
+      const next = projection.invert([(x0 + x1) / 2 + 1, (y0 + y1) / 2]);
+      const metersPerPixel = d3.geoDistance(center, next) * 6371008 / pixelRatio;
+      const zoom = Math.log2(40075016 * Math.cos(center[1] * Math.PI / 180) / (256 * metersPerPixel));
+      return Math.max(0, Math.min(maxZoom, Math.round(zoom)));
+    }
+  </script>
+  <script id="7" type="module">
+    const pixelRatio = 2;
+    const canvas = document.createElement("canvas");
+    canvas.width = width * pixelRatio;
+    canvas.height = height * pixelRatio;
+    canvas.style.width = "100%";
+    const context = canvas.getContext("2d");
+    const output = context.createImageData(canvas.width, canvas.height);
+    const tiles = new Map();
+    function loadTile(z, x, y) {
+      const key = `${z}/${x}/${y}`;
+      if (!tiles.has(key)) {
+        tiles.set(key, new Promise((resolve) => {
+          const image = new Image();
+          image.crossOrigin = "anonymous";
+          image.onload = () => {
+            const c = new OffscreenCanvas(image.width, image.height);
+            const cx = c.getContext("2d");
+            cx.drawImage(image, 0, 0);
+            resolve({size: image.width, data: cx.getImageData(0, 0, image.width, image.height).data});
+          };
+          image.onerror = () => resolve(null);
+          image.src = source.url.replace("{z}", z).replace("{x}", x).replace("{y}", y);
+        }));
+      }
+      return tiles.get(key);
+    }
+    for (const frame of frames) {
+      const [[x0, y0], [x1, y1]] = frame.extent;
+      const z = zoomOf(frame, pixelRatio, source.maxZoom);
+      const n = 2 ** z;
+      const samples = [];
+      for (let py = Math.max(0, Math.floor(y0 * pixelRatio)); py < Math.min(canvas.height, Math.ceil(y1 * pixelRatio)); py++) {
+        for (let px = Math.max(0, Math.floor(x0 * pixelRatio)); px < Math.min(canvas.width, Math.ceil(x1 * pixelRatio)); px++) {
+          const lonlat = frame.projection.invert([(px + 0.5) / pixelRatio, (py + 0.5) / pixelRatio]);
+          if (lonlat) samples.push([px, py, ...tileOf([((lonlat[0] + 540) % 360) - 180, lonlat[1]], z)]);
+        }
+      }
+      const keys = [...new Set(samples.map(([, , fx, fy]) => `${Math.floor(fx)},${Math.floor(fy)}`))];
+      const loaded = new Map(await Promise.all(keys.map(async (key) => {
+        const [tx, ty] = key.split(",").map(Number);
+        return [key, await loadTile(z, ((tx % n) + n) % n, ty)];
+      })));
+      for (const [px, py, fx, fy] of samples) {
+        const tile = loaded.get(`${Math.floor(fx)},${Math.floor(fy)}`);
+        if (!tile) continue;
+        const s = (Math.min(tile.size - 1, Math.floor((fy % 1) * tile.size)) * tile.size + Math.min(tile.size - 1, Math.floor((fx % 1) * tile.size))) * 4;
+        output.data.set([tile.data[s], tile.data[s + 1], tile.data[s + 2], 255], (py * canvas.width + px) * 4);
+      }
+    }
+    context.putImageData(output, 0, 0);
+    context.scale(pixelRatio, pixelRatio);
+    context.strokeStyle = "white";
+    context.lineWidth = 1.5;
+    for (const {extent: [[x0, y0], [x1, y1]]} of frames) context.strokeRect(x0, y0, x1 - x0, y1 - y0);
+    display(canvas);
+  </script>
+</notebook>

@@ -1,0 +1,330 @@
+<!doctype html>
+<notebook theme="air">
+  <title>Beyond nation-states: mapping dispersed regions and archipelagos</title>
+  <script id="1" type="text/markdown">
+    # Beyond nation-states: mapping dispersed regions and archipelagos
+
+    Composite projections are often associated with single countries such as France or the United States. The same JSON format applies to cross-border archipelagos, ocean basins and supranational unions: Macaronesia spans three countries across 2,800 km of the Atlantic, the South-West Indian Ocean spans five states and territories across 2,300 km of ocean, and the European Union reaches into the Caribbean, South America and the Indian Ocean.
+
+    This notebook loads the three regional presets of [`@atlas-composer/preset-library`](https://www.npmjs.com/package/@atlas-composer/preset-library), compares their real geographic sprawl with their composite layouts, and maps how projection families follow latitude.
+  </script>
+  <script id="2" type="module">
+    import {getPreset} from "npm:@atlas-composer/preset-library@3.0.0";
+    import {ProjectionLoader} from "npm:@atlas-composer/projection-loader@3.5.1";
+    import {d3ProjectionFactories} from "npm:@atlas-composer/projection-loader@3.5.1/helpers";
+    import * as topojson from "npm:topojson-client@3.1.0";
+  </script>
+  <script id="3" type="module">
+    const regions = new Map([
+      ["Macaronesia (3 countries, 4 archipelagos)", {
+        preset: "macaronesia-standard",
+        atlas: "macaronesia",
+        locator: {type: "region", bounds: [[-35, 12], [-5, 43]]}
+      }],
+      ["South-West Indian Ocean (5 states and territories, 6 frames)", {
+        preset: "south-west-indian-ocean-standard",
+        atlas: "south-west-indian-ocean",
+        locator: {type: "region", bounds: [[38, -28], [62, -2]]}
+      }],
+      ["European Union and outermost regions (10 frames across 4 basins)", {
+        preset: "europe-standard",
+        atlas: "europe",
+        locator: {type: "world"}
+      }]
+    ]);
+    const regionChoice = view(Inputs.radio(regions, {label: "Regional atlas", value: regions.values().next().value}));
+  </script>
+  <script id="4" type="module">
+    const colorBy = view(Inputs.radio(new Map([
+      ["Projection family (conic-conformal vs. mercator)", "projection"],
+      ["Sovereign state", "sovereign"]
+    ]), {label: "Color territories by", value: "projection"}));
+  </script>
+  <script id="5" type="module">
+    const config = await getPreset(regionChoice.preset);
+    const loader = new ProjectionLoader();
+    loader.registerAll(d3ProjectionFactories);
+    const {width, height} = config.canvasDimensions;
+    const subProjections = loader.createSubProjections(config, {
+      scale: config.referenceScale,
+      translate: [width / 2, height / 2]
+    });
+  </script>
+  <script id="6" type="module">
+    const worldTopology = await fetch("https://shallowred.github.io/atlas-composer/data/world-territories-50m.json").then((r) => r.json());
+    const worldLand = topojson.feature(worldTopology, worldTopology.objects.territories);
+    const regionTopology = await fetch(`https://shallowred.github.io/atlas-composer/data/${regionChoice.atlas}-territories-10m.json`).then((r) => r.json());
+    const regionTerritories = topojson.feature(regionTopology, regionTopology.objects.territories);
+  </script>
+  <script id="7" type="text/markdown">
+    ## Real geographic footprint
+
+    Before composing the frames, the locator map shows where each territory actually lies on the globe, colored by its projection family (`conic-conformal` in blue, `mercator` in teal).
+  </script>
+  <script id="8" type="module">
+    const lw = 960;
+    const lh = regionChoice.locator.type === "world" ? 340 : 300;
+    const boxOutline = ([[west, south], [east, north]]) => {
+      const steps = Math.max(1, Math.ceil((east - west) / 1));
+      const along = (lat, from, to) => Array.from({length: steps + 1}, (_, i) => [from + (to - from) * i / steps, lat]);
+      return {type: "LineString", coordinates: [...along(north, west, east), ...along(south, east, west), [west, north]]};
+    };
+
+    let locProj;
+    if (regionChoice.locator.type === "world") {
+      locProj = d3.geoNaturalEarth1().fitExtent([[12, 12], [lw - 12, lh - 12]], {type: "Sphere"});
+    } else {
+      const [[w, s], [e, n]] = regionChoice.locator.bounds;
+      locProj = d3.geoMercator().fitExtent([[16, 16], [lw - 16, lh - 16]], {
+        type: "MultiPoint",
+        coordinates: [[w, s], [e, n]]
+      });
+    }
+    const locPath = d3.geoPath(locProj);
+    const projColors = {"conic-conformal": "#2563eb", "mercator": "#0d9488"};
+
+    const svg = d3.create("svg")
+      .attr("viewBox", [0, 0, lw, lh])
+      .style("max-width", "100%")
+      .style("height", "auto")
+      .style("background", "#f8fafc")
+      .style("border", "1px solid #e2e8f0")
+      .style("border-radius", "6px");
+
+    svg.append("path").attr("d", locPath(d3.geoGraticule10())).attr("fill", "none").attr("stroke", "#e2e8f0").attr("stroke-width", 0.5);
+    svg.append("path").attr("d", locPath(worldLand)).attr("fill", "#e2e8f0").attr("stroke", "#94a3b8").attr("stroke-width", 0.5);
+
+    for (const t of config.territories) {
+      if (!t.bounds) continue;
+      const stroke = projColors[t.projection.id] ?? "#475569";
+      svg.append("path")
+        .attr("d", locPath(boxOutline(t.bounds)))
+        .attr("fill", stroke === "#2563eb" ? "rgba(37,99,235,0.12)" : "rgba(13,148,136,0.14)")
+        .attr("stroke", stroke)
+        .attr("stroke-width", 1.4);
+
+      const [[w, s], [e, n]] = t.bounds;
+      const pt = locProj([(w + e) / 2, n]);
+      if (pt) {
+        svg.append("text")
+          .attr("x", pt[0])
+          .attr("y", Math.max(12, pt[1] - 4))
+          .attr("text-anchor", "middle")
+          .attr("font-family", "system-ui, sans-serif")
+          .attr("font-size", 9)
+          .attr("font-weight", 600)
+          .attr("fill", "#1e293b")
+          .style("paint-order", "stroke")
+          .style("stroke", "rgba(255,255,255,0.9)")
+          .style("stroke-width", "3px")
+          .text(t.name);
+      }
+    }
+
+    display(svg.node());
+  </script>
+  <script id="9" type="text/markdown">
+    ## Composite layout
+
+    Each frame is drawn through its own sub-projection. In `south-west-indian-ocean-standard`, neighboring islands share a single frame (Comoros with Mayotte, Mauritius with Réunion) so their local geography stays intact.
+  </script>
+  <script id="10" type="module">
+    const sovereignOf = (code) => {
+      if (code.startsWith("PT")) return "Portugal";
+      if (code.startsWith("ES")) return "Spain";
+      if (code.startsWith("FR")) return "France";
+      if (code === "CV") return "Cabo Verde";
+      if (code === "KM") return "Comoros";
+      if (code === "MG") return "Madagascar";
+      if (code === "MU") return "Mauritius";
+      if (code === "SC") return "Seychelles";
+      if (code === "MT") return "Malta";
+      return "European Union";
+    };
+
+    const projFill = {"conic-conformal": "#bfdbfe", "mercator": "#99f6e4"};
+    const projStroke = {"conic-conformal": "#1d4ed8", "mercator": "#0f766e"};
+    const sovereignPalette = new Map([
+      ["Portugal", ["#fde68a", "#b45309"]],
+      ["Spain", ["#fecaca", "#b91c1c"]],
+      ["France", ["#bfdbfe", "#1d4ed8"]],
+      ["Cabo Verde", ["#bbf7d0", "#15803d"]],
+      ["Comoros", ["#ddd6fe", "#6d28d9"]],
+      ["Madagascar", ["#fed7aa", "#c2410c"]],
+      ["Mauritius", ["#fbcfe8", "#be185d"]],
+      ["Seychelles", ["#a5f3fc", "#0e7490"]],
+      ["Malta", ["#fef08a", "#a16207"]],
+      ["European Union", ["#e2e8f0", "#475569"]]
+    ]);
+
+    // Group territories sharing the same clipExtent so shared frames paint once with a combined label
+    const grouped = new Map();
+    for (const territory of config.territories) {
+      const sub = subProjections.get(territory.code);
+      if (!sub) continue;
+      const extent = sub.clipExtent?.() ?? [[0, 0], [width, height]];
+      const key = extent.flat().map((v) => Math.round(v)).join(",");
+      if (!grouped.has(key)) grouped.set(key, {extent, sub, items: []});
+      grouped.get(key).items.push(territory);
+    }
+
+    // Draw wider frames first (such as continental Europe) so inset frames sit cleanly on top
+    const frames = [...grouped.values()].sort((a, b) => {
+      const area = ([[x0, y0], [x1, y1]]) => (x1 - x0) * (y1 - y0);
+      return area(b.extent) - area(a.extent);
+    });
+
+    const svg = d3.create("svg")
+      .attr("viewBox", [0, 0, width, height])
+      .style("max-width", "100%")
+      .style("height", "auto")
+      .style("background", "#ffffff");
+
+    const graticule = d3.geoGraticule10();
+
+    for (const frame of frames) {
+      const [[x0, y0], [x1, y1]] = frame.extent;
+      const fw = x1 - x0;
+      const fh = y1 - y0;
+      const isCompact = fw < 110;
+      const isMain = fw > 500;
+      const primary = frame.items[0];
+      const path = d3.geoPath(frame.sub);
+
+      const g = svg.append("g");
+      g.append("rect")
+        .attr("x", x0).attr("y", y0).attr("width", fw).attr("height", fh)
+        .attr("fill", isMain ? "#f8fafc" : "#f1f5f9");
+
+      g.append("path")
+        .attr("d", path(graticule))
+        .attr("fill", "none").attr("stroke", "#cbd5e1").attr("stroke-width", 0.35);
+
+      const frameCodes = new Set(frame.items.map((t) => t.code));
+      const drawnFeatures = isMain
+        ? regionTerritories.features
+        : regionTerritories.features.filter((f) => frameCodes.has(f.properties.code));
+
+      for (const feat of drawnFeatures) {
+        const matched = frame.items.find((t) => t.code === feat.properties.code) ?? primary;
+        const projId = matched.projection.id;
+        const sov = sovereignOf(feat.properties.code ?? matched.code);
+        const [fill, stroke] = colorBy === "projection"
+          ? [projFill[projId] ?? "#e2e8f0", projStroke[projId] ?? "#475569"]
+          : (sovereignPalette.get(sov) ?? ["#e2e8f0", "#475569"]);
+        g.append("path")
+          .attr("d", path(feat))
+          .attr("fill", fill)
+          .attr("stroke", stroke)
+          .attr("stroke-width", 0.7)
+          .append("title")
+          .text(`${feat.properties.name ?? matched.name} (${sov}, ${projId})`);
+      }
+
+      g.append("rect")
+        .attr("x", x0).attr("y", y0).attr("width", fw).attr("height", fh)
+        .attr("fill", "none")
+        .attr("stroke", isMain ? "#cbd5e1" : "#64748b")
+        .attr("stroke-width", isMain ? 1 : 1.1);
+
+      const title = frame.items.map((t) => t.name).join(" & ");
+      const mult = primary.projection.parameters.scaleMultiplier ?? 1;
+      const meta = `${primary.projection.id} · ×${mult}`;
+
+      if (isCompact) {
+        const label = g.append("text")
+          .attr("x", x0 - 6)
+          .attr("y", (y0 + y1) / 2 - 2)
+          .attr("text-anchor", "end")
+          .attr("font-family", "system-ui, sans-serif");
+        label.append("tspan").attr("font-size", 9).attr("font-weight", 600).attr("fill", "#1e293b").text(title);
+        label.append("tspan").attr("x", x0 - 6).attr("dy", 10).attr("font-size", 8).attr("fill", "#475569").text(meta);
+      } else {
+        const label = g.append("text")
+          .attr("x", isMain ? x1 - 8 : x0 + 6)
+          .attr("y", isMain ? y0 + 16 : y0 + 13)
+          .attr("text-anchor", isMain ? "end" : "start")
+          .attr("font-family", "system-ui, sans-serif")
+          .style("paint-order", "stroke")
+          .style("stroke", "rgba(255,255,255,0.9)")
+          .style("stroke-width", "3px");
+        label.append("tspan").attr("font-size", 9.5).attr("font-weight", 600).attr("fill", "#1e293b").text(title);
+        label.append("tspan").attr("x", isMain ? x1 - 8 : x0 + 6).attr("dy", 11).attr("font-size", 8.5).attr("fill", "#475569").text(meta);
+      }
+    }
+
+    display(svg.node());
+  </script>
+  <script id="11" type="text/markdown">
+    ## How projection choice follows latitude
+
+    Reading the latitude bounds of every territory across all three regional presets shows the split between projection families: territories inside the tropics (between 23.4°S and 23.4°N) use `mercator`, while mid-latitude territories use `conic-conformal`. Cabo Verde is the one exception in `macaronesia-standard`, where all four archipelagos share `conic-conformal`.
+  </script>
+  <script id="12" type="module">
+    const allRegional = await Promise.all([
+      getPreset("macaronesia-standard").then((c) => ({atlas: "Macaronesia", config: c})),
+      getPreset("south-west-indian-ocean-standard").then((c) => ({atlas: "SW Indian Ocean", config: c})),
+      getPreset("europe-standard").then((c) => ({atlas: "Europe", config: c}))
+    ]);
+
+    const rows = allRegional.flatMap(({atlas, config}) =>
+      config.territories.filter((t) => t.bounds).map((t) => ({
+        label: `${t.name} (${atlas})`,
+        atlas,
+        name: t.name,
+        projection: t.projection.id,
+        south: t.bounds[0][1],
+        north: t.bounds[1][1],
+        midLat: (t.bounds[0][1] + t.bounds[1][1]) / 2,
+        scaleMultiplier: t.projection.parameters.scaleMultiplier ?? 1
+      }))
+    ).sort((a, b) => b.midLat - a.midLat);
+
+    display(Plot.plot({
+      width: 820,
+      height: rows.length * 24 + 70,
+      marginLeft: 220,
+      marginRight: 30,
+      color: {
+        legend: true,
+        domain: ["conic-conformal", "mercator"],
+        range: ["#2563eb", "#0d9488"]
+      },
+      x: {
+        domain: [-30, 75],
+        grid: true,
+        label: "Latitude (°)",
+        tickFormat: (d) => d === 0 ? "0°" : d > 0 ? `${d}°N` : `${-d}°S`
+      },
+      y: {
+        label: null,
+        domain: rows.map((d) => d.label)
+      },
+      marks: [
+        Plot.ruleX([0], {stroke: "#334155", strokeWidth: 1}),
+        Plot.ruleX([-23.4, 23.4], {stroke: "#94a3b8", strokeDasharray: "3,3"}),
+        Plot.link(rows, {
+          x1: "south",
+          x2: "north",
+          y1: "label",
+          y2: "label",
+          stroke: "projection",
+          strokeWidth: 4
+        }),
+        Plot.dot(rows, {
+          x: "midLat",
+          y: "label",
+          r: 3.5,
+          fill: "projection",
+          title: (d) => `${d.name} (${d.atlas})\nLatitude: ${d.south}° to ${d.north}°\nProjection: ${d.projection} (×${d.scaleMultiplier})`
+        })
+      ]
+    }));
+  </script>
+  <script id="13" type="text/markdown">
+    ## Sources
+
+    - Regional presets and atlas boundaries: [`@atlas-composer/preset-library`](https://www.npmjs.com/package/@atlas-composer/preset-library) and [Atlas composer](https://shallowred.github.io/atlas-composer/) (MIT license).
+    - Coastlines: [Natural Earth](https://www.naturalearthdata.com/) 10m and 50m (public domain).
+  </script>
+</notebook>
