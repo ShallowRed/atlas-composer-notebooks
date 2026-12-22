@@ -4,7 +4,7 @@
   <script id="1" type="text/markdown">
     # Raster basemaps in a composite projection
 
-    Web maps serve raster tiles in Web Mercator. A composite projection draws each territory in its own projection and its own frame: a conic for mainland Norway, another one for Svalbard. This notebook reprojects raster tiles through each sub-projection of an [Atlas composer](https://shallowred.github.io/atlas-composer/) preset, so the basemap lines up with any data the same preset places.
+    Web maps serve raster tiles in Web Mercator. A composite projection draws each territory in its own projection and its own frame: a conic for mainland Norway, another one for Svalbard. This notebook reprojects raster tiles through each sub-projection of an [Atlas composer](https://shallowred.github.io/atlas-composer/?utm_source=observable&utm_campaign=composite-basemaps-raster) preset, so the basemap lines up with any data the same preset places.
 
     Each pixel of the canvas goes back to a longitude and a latitude through the inverse of the projection of its frame, then reads the color of that point in Web Mercator tiles. The imagery is [Sentinel-2 cloudless 2016](https://s2maps.eu) by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2016), CC BY 4.0; the relief is [Natural Earth II](https://www.naturalearthdata.com/) served by OpenFreeMap.
   </script>
