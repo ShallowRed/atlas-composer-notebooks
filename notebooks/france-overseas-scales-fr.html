@@ -1,10 +1,12 @@
 <!doctype html>
 <notebook theme="air">
-  <title>Représenter la France et ses outre-mer : échelles, projections et partis pris</title>
+  <title>Cartographier la France : quels territoires, à quelle échelle</title>
   <script id="1" type="text/markdown">
-    # Représenter la France et ses outre-mer : échelles, projections et partis pris
+    # Cartographier la France : quels territoires, à quelle échelle
 
-    Réunir la France métropolitaine et ses territoires d'outre-mer sur une même carte oblige à trancher trois questions : quels territoires inclure, quelle projection appliquer à chacun et quelle échelle donner à chaque encart. Ce notebook compare les trois configurations françaises d'[Atlas composer](https://shallowred.github.io/atlas-composer/) sur des données publiques (INSEE 2022, Etalab 2024 et Natural Earth), mesure l'écart entre surface réelle et surface dessinée, puis permet de modifier les échelles directement dans la configuration JSON.
+    Pour placer la Guadeloupe, la Guyane, la Martinique, La Réunion et Mayotte sur la même carte que l'Hexagone et la Corse, on choisit une projection et une échelle pour chaque territoire. Selon l'échelle, la Guyane paraît presque aussi grande que la Nouvelle-Aquitaine, ou près de trois fois plus petite.
+
+    Ce carnet compare trois configurations d'[Atlas composer](https://shallowred.github.io/atlas-composer/), mesure la surface que chacune donne à chaque territoire, puis permet de changer les échelles.
   </script>
   <script id="2" type="module">
     import {getPreset} from "npm:@atlas-composer/preset-library@3.0.0";
@@ -14,16 +16,16 @@
   </script>
   <script id="3" type="module">
     const presetChoice = view(Inputs.radio(new Map([
-      ["Standard (6 territoires, échelle ×1)", "france-standard"],
-      ["Proportionnelle (14 territoires, échelle ×1)", "france-proportional"],
-      ["Ajustée pour la lisibilité (12 territoires, échelles de ×0,06 à ×5)", "france-pseudo-d3cp"]
+      ["Six territoires à la même échelle", "france-standard"],
+      ["Douze territoires à la même échelle", "france-proportional"],
+      ["Onze territoires, échelles ajustées de ×0,06 à ×5", "france-pseudo-d3cp"]
     ]), {label: "Configuration", value: "france-standard"}));
   </script>
   <script id="4" type="module">
     const layerChoice = view(Inputs.radio(new Map([
-      ["Densité de population par département (INSEE 2022)", "density"],
-      ["Tous les territoires français (Natural Earth 10m)", "territories"]
-    ]), {label: "Couche affichée", value: "density"}));
+      ["Densité de population par département (INSEE, 2022)", "density"],
+      ["Contours des territoires (Natural Earth)", "territories"]
+    ]), {label: "Données affichées", value: "density"}));
   </script>
   <script id="5" type="module">
     const config = await getPreset(presetChoice);
@@ -44,10 +46,10 @@
     const palette = ["#cde2fb", "#9ec5f4", "#6da7ec", "#2a78d6", "#1c5cab", "#0d366b"];
     const color = d3.scaleThreshold().domain(thresholds).range(palette);
     const shortNames = {
-      "FR-GP": "Guadeloupe", "FR-MQ": "Martinique", "FR-GF": "Guyane",
+      "FR-MET": "Hexagone et Corse", "FR-GP": "Guadeloupe", "FR-MQ": "Martinique", "FR-GF": "Guyane",
       "FR-RE": "La Réunion", "FR-YT": "Mayotte", "FR-MF": "St-Martin",
-      "FR-BL": "St-Barthélemy", "FR-PM": "St-Pierre-et-M.", "FR-WF": "Wallis-et-Fut.",
-      "FR-PF": "Polynésie fr.", "FR-PF-2": "Polynésie (arch.)", "FR-NC": "Nlle-Calédonie",
+      "FR-BL": "St-Barth", "FR-PM": "St-Pierre-et-M.", "FR-WF": "Wallis-et-Fut.",
+      "FR-PF": "Polynésie fr.", "FR-PF-2": "Polynésie fr. (2)", "FR-NC": "Nlle-Calédonie",
       "FR-TF": "TAAF"
     };
 
@@ -86,22 +88,28 @@
         .text((d) => `${d.properties.name ?? d.properties.code} (${d.properties.code})`);
     }
 
+    // Saint-Martin and Saint-Barthélemy share one frame, hence one label per frame.
+    const frames = new Map();
     for (const territory of config.territories) {
-      if (territory.code === "FR-MET") continue;
-      const sub = subProjections.get(territory.code);
-      const extent = sub?.clipExtent?.();
+      const extent = subProjections.get(territory.code)?.clipExtent?.();
       if (!extent) continue;
       const [[x0, y0], [x1, y1]] = extent;
-      const mult = territory.projection.parameters.scaleMultiplier ?? 1;
-      const label = `${shortNames[territory.code] ?? territory.name} (×${String(mult).replace(".", ",")})`;
-      svg.append("text")
-        .attr("x", x0 + 3)
-        .attr("y", Math.min(height - 3, y1 - 3))
-        .attr("font-family", "system-ui, sans-serif")
-        .attr("font-size", 8.5)
-        .attr("fill", "#334155")
-        .text(label);
+      if (x1 - x0 < 1 || y1 - y0 < 1) continue;
+      const key = `${x0},${y0}`;
+      const frame = frames.get(key) ?? {x0, y1, names: [], mult: territory.projection.parameters.scaleMultiplier ?? 1};
+      frame.names.push(shortNames[territory.code] ?? territory.name);
+      frames.set(key, frame);
     }
+    svg.append("g")
+      .attr("font-family", "system-ui, sans-serif")
+      .attr("font-size", 8.5)
+      .attr("fill", "#334155")
+      .selectAll("text")
+      .data([...frames.values()])
+      .join("text")
+      .attr("x", (d) => d.x0 + 3)
+      .attr("y", (d) => Math.min(height - 3, d.y1 - 3))
+      .text((d) => `${d.names.join(", ")} (×${String(d.mult).replace(".", ",")})`);
 
     const wrapper = document.createElement("div");
     if (layerChoice === "density") {
@@ -114,20 +122,26 @@
     display(wrapper);
   </script>
   <script id="8" type="text/markdown">
-    En densité de population (palette séquentielle : 20, 50, 100, 300 et 1 000 hab./km²), la Guyane affiche 3,5 hab./km² tandis que Mayotte atteint 817,2 hab./km². À l'échelle `×1` (`france-standard` et `france-proportional`), la Guyane conserve sa taille relative face à la métropole et Mayotte reste minuscule. Dans la configuration ajustée (`france-pseudo-d3cp`), la Guyane passe à `×0,6`, la Martinique et Mayotte à `×1,6`, et Saint-Barthélemy à `×5`.
+    La Guyane est le département le moins dense, avec 3,5 habitants par km². Mayotte en compte 817 et arrive au sixième rang, derrière Paris et quatre départements d'Île-de-France. La densité porte sur les 101 départements ; les contours montrent aussi Saint-Martin, Saint-Barthélemy, Saint-Pierre-et-Miquelon, Wallis-et-Futuna, la Polynésie française et la Nouvelle-Calédonie, selon la configuration.
 
-    ## Mesurer l'écart entre surface réelle et surface dessinée
+    À la même échelle, Mayotte mesure 17 pixels de haut sur une carte de 500. La configuration ajustée reprend les échelles de [d3-composite-projections](https://github.com/rveciana/d3-composite-projections), la bibliothèque de Roger Veciana i Rovira. Mayotte et la Martinique y sont à ×1,6, Saint-Barthélemy à ×5 et la Guyane à ×0,6.
 
-    Le graphique ci-dessous compare, pour chaque territoire visible de la configuration choisie, la surface dessinée à l'écran (en pixels carrés par kilomètre carré) à celle de la France métropolitaine (repère `1×`, échelle logarithmique). Un point à droite de `1×` indique un territoire agrandi par rapport à la métropole ; un point à gauche indique un territoire réduit.
+    ## Comparer les surfaces dessinées
+
+    Le graphique donne la surface de chaque territoire sur la carte, par km² réel. L'Hexagone et la Corse sont la référence (1×), et l'axe est logarithmique.
+
+    Même à l'échelle ×1, les surfaces diffèrent, car la projection de Mercator agrandit les territoires éloignés de l'équateur. Saint-Pierre-et-Miquelon atteint ainsi 2,15× dans la configuration à douze territoires.
+
+    Quand le cadre coupe un territoire, seule la partie visible est comptée. C'est le cas de la Nouvelle-Calédonie et de la Guyane dans la configuration à douze territoires. La Polynésie française et Wallis-et-Futuna, dont on voit seulement Futuna, sont coupées dans les deux configurations qui les montrent.
   </script>
   <script id="9" type="module">
     const EARTH_RADIUS_KM = 6371;
     const displayNames = {
-      "FR-MET": "France métropolitaine", "FR-GP": "Guadeloupe", "FR-MQ": "Martinique",
+      "FR-MET": "Hexagone et Corse", "FR-GP": "Guadeloupe", "FR-MQ": "Martinique",
       "FR-GF": "Guyane", "FR-RE": "La Réunion", "FR-YT": "Mayotte",
       "FR-MF": "Saint-Martin", "FR-BL": "Saint-Barthélemy", "FR-PM": "Saint-Pierre-et-Miquelon",
       "FR-WF": "Wallis-et-Futuna", "FR-PF": "Polynésie française",
-      "FR-PF-2": "Polynésie française (îles éloignées)", "FR-NC": "Nouvelle-Calédonie", "FR-TF": "TAAF"
+      "FR-PF-2": "Polynésie française (second cadre)", "FR-NC": "Nouvelle-Calédonie", "FR-TF": "TAAF"
     };
     const fmt = (v) => (v < 0.01 ? v.toFixed(4) : v.toFixed(2)).replace(".", ",") + "×";
     const byCode = new Map(territories.features.map((f) => [f.properties.code, f]));
@@ -146,11 +160,11 @@
         pxPerKm2: drawnPx2 / realKm2
       }];
     });
-    const metro = rawMetrics.find((m) => m.code === "FR-MET");
+    const reference = rawMetrics.find((m) => m.code === "FR-MET");
     const metrics = rawMetrics
       .map((m) => ({
         ...m,
-        areaRatio: metro ? m.pxPerKm2 / metro.pxPerKm2 : 1
+        areaRatio: reference ? m.pxPerKm2 / reference.pxPerKm2 : 1
       }))
       .sort((a, b) => b.areaRatio - a.areaRatio);
 
@@ -166,8 +180,8 @@
         type: "log",
         domain: [minX, maxX],
         grid: true,
-        label: "Surface dessinée relative à la métropole (1× = même surface par km²)",
-        tickFormat: (d) => `${d}×`
+        label: "Surface dessinée par km² (1× = Hexagone et Corse)",
+        tickFormat: (d) => `${String(d).replace(".", ",")}×`
       },
       y: {
         label: null,
@@ -183,7 +197,7 @@
         Plot.dot(metrics, {
           x: "areaRatio", y: "name", r: 4.5,
           fill: (d) => d.areaRatio >= 1 ? "#1d4ed8" : "#c2410c",
-          title: (d) => `${d.name}\nFacteur d'échelle : ×${String(d.scaleMultiplier).replace(".", ",")}\nRatio de surface à l'écran : ${fmt(d.areaRatio)}`
+          title: (d) => `${d.name}\nÉchelle : ×${String(d.scaleMultiplier).replace(".", ",")}\nSurface dessinée par km² : ${fmt(d.areaRatio)}`
         }),
         Plot.text(metrics, {
           filter: (d) => d.areaRatio >= 1,
@@ -201,15 +215,15 @@
     }));
   </script>
   <script id="10" type="text/markdown">
-    ## Modifier les échelles dans le JSON
+    ## Changer les échelles
 
-    Chaque configuration d'Atlas composer est un objet JSON. Les deux curseurs ci-dessous modifient le champ `scaleMultiplier` de `france-standard` puis rechargent la projection à la volée avec `ProjectionLoader`. Pour créer ou ajuster toute la mise en page visuellement, ouvre l'éditeur [Atlas composer](https://shallowred.github.io/atlas-composer/).
+    Une configuration d'Atlas composer est un fichier JSON. Les deux curseurs changent le champ `scaleMultiplier` de la configuration à six territoires, et `ProjectionLoader` redessine la carte. [L'éditeur](https://shallowred.github.io/atlas-composer/) permet aussi de déplacer les encarts et de changer les projections.
   </script>
   <script id="11" type="module">
     const guyaneScale = view(Inputs.range([0.4, 1.5], {label: "Échelle de la Guyane", step: 0.05, value: 1}));
   </script>
   <script id="12" type="module">
-    const islandsScale = view(Inputs.range([0.8, 3], {label: "Échelle des îles (Guadeloupe, Martinique, La Réunion, Mayotte)", step: 0.1, value: 1}));
+    const islandsScale = view(Inputs.range([0.8, 3], {label: "Échelle des autres encarts", step: 0.1, value: 1}));
   </script>
   <script id="13" type="module">
     const baseStandard = await getPreset("france-standard");
@@ -249,11 +263,15 @@
     display(svg.node());
   </script>
   <script id="14" type="text/markdown">
+    ## Les mots employés
+
+    Dans ce carnet, on désigne chaque territoire par son nom. « L'Hexagone et la Corse » correspond à la [France métropolitaine](https://www.insee.fr/fr/metadonnees/definition/c2315) des statistiques de l'INSEE, soit 96 départements. Le mot « métropole » vient du vocabulaire colonial, et un territoire est « outre-mer » pour qui le regarde depuis l'Europe : vu de La Réunion, l'Hexagone l'est aussi. Le géographe Vincent Capdepuy retrace [l'histoire de ces mots](https://geoconfluences.ens-lyon.fr/informations-scientifiques/dossiers-thematiques/epistemo/articles/geohistoire-d-une-categorie-spatiale-situee-l-outre-mer).
+
     ## Sources
 
     - Données démographiques : [INSEE, populations de référence 2022](https://www.insee.fr/fr/statistiques/8290591) et [INSEE, estimation de la population de Mayotte au 1er janvier 2022](https://www.insee.fr/fr/statistiques/serie/001760180).
     - Contours des départements : [Etalab, contours administratifs 2024](https://www.data.gouv.fr/fr/datasets/contours-administratifs/) (Licence Ouverte 2.0).
-    - Contours de l'ensemble des territoires français : [Natural Earth 10m](https://www.naturalearthdata.com/) (domaine public).
+    - Contours des territoires : [Natural Earth 10m](https://www.naturalearthdata.com/) (domaine public).
     - Projections et éditeur : [Atlas composer](https://shallowred.github.io/atlas-composer/), [`@atlas-composer/preset-library`](https://www.npmjs.com/package/@atlas-composer/preset-library) et [`@atlas-composer/projection-loader`](https://www.npmjs.com/package/@atlas-composer/projection-loader) (licence MIT).
   </script>
 </notebook>
