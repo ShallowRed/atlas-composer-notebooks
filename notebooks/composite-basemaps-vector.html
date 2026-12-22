@@ -4,7 +4,7 @@
   <script id="1" type="text/markdown">
     # Vector tiles in a composite projection
 
-    Web maps serve vector tiles in Web Mercator. A composite projection draws each territory in its own projection and its own frame: a conic for mainland Norway, another one for Svalbard. This notebook decodes [OpenMapTiles](https://openmaptiles.org/) tiles from [OpenFreeMap](https://openfreemap.org/) to longitudes and latitudes, then draws each layer with `d3.geoPath` through each sub-projection of an [Atlas composer](https://shallowred.github.io/atlas-composer/) preset.
+    Web maps serve vector tiles in Web Mercator. A composite projection draws each territory in its own projection and its own frame: a conic for mainland Norway, another one for Svalbard. This notebook decodes [OpenMapTiles](https://openmaptiles.org/) tiles from [OpenFreeMap](https://openfreemap.org/) to longitudes and latitudes, then draws each layer with `d3.geoPath` through each sub-projection of an [Atlas composer](https://shallowred.github.io/atlas-composer/?utm_source=observable&utm_campaign=composite-basemaps-vector) preset.
 
     © OpenFreeMap, © OpenMapTiles, data © OpenStreetMap contributors. The `detail` slider asks for tiles of a higher zoom than the scale of each frame: roads and towns show from about 2.
   </script>

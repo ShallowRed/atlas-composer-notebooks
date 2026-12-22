@@ -4,7 +4,7 @@
   <script id="1" type="text/markdown">
     # Beyond D3: one composite JSON for PROJ, Python, QGIS and MapLibre
 
-    An [Atlas composer](https://shallowred.github.io/atlas-composer/) configuration is a portable JSON specification. While [`@atlas-composer/projection-loader`](https://www.npmjs.com/package/@atlas-composer/projection-loader) turns it into a D3 or Observable Plot projection in the browser, the same JSON feeds GIS and command-line tools in two ways:
+    An [Atlas composer](https://shallowred.github.io/atlas-composer/?utm_source=observable&utm_campaign=beyond-d3-proj-gis) configuration is a portable JSON specification. While [`@atlas-composer/projection-loader`](https://www.npmjs.com/package/@atlas-composer/projection-loader) turns it into a D3 or Observable Plot projection in the browser, the same JSON feeds GIS and command-line tools in two ways:
 
     - `@atlas-composer/projection-loader/neutral` exports `describeComposite(config)`, which writes one PROJ pipeline and one pixel `clip` ring per territory for `cct`, `pyproj` and GDAL.
     - `@atlas-composer/cli` exports composed GeoJSON geometries whose coordinates place each territory in Web Mercator (EPSG:3857) for QGIS, tippecanoe and MapLibre.
@@ -297,7 +297,7 @@
   <script id="11" type="text/markdown">
     ## Sources
 
-    - Neutral PROJ pipelines and CLI: [`@atlas-composer/projection-loader`](https://www.npmjs.com/package/@atlas-composer/projection-loader), [`@atlas-composer/cli`](https://www.npmjs.com/package/@atlas-composer/cli) and [Atlas composer](https://shallowred.github.io/atlas-composer/) (MIT license).
+    - Neutral PROJ pipelines and CLI: [`@atlas-composer/projection-loader`](https://www.npmjs.com/package/@atlas-composer/projection-loader), [`@atlas-composer/cli`](https://www.npmjs.com/package/@atlas-composer/cli) and [Atlas composer](https://shallowred.github.io/atlas-composer/?utm_source=observable&utm_campaign=beyond-d3-proj-gis) (MIT license).
     - Coastlines: [Natural Earth 10m](https://www.naturalearthdata.com/) (public domain).
   </script>
 </notebook>

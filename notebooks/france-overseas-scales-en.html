@@ -6,7 +6,7 @@
 
     To put Guadeloupe, French Guiana, Martinique, Réunion and Mayotte on the same map as the Hexagon (the European mainland of France) and Corsica, you choose a projection and a scale for each territory. Depending on the scale, French Guiana looks almost as large as Nouvelle-Aquitaine, the largest region of the Hexagon, or nearly three times smaller.
 
-    This notebook compares three [Atlas composer](https://shallowred.github.io/atlas-composer/) presets, measures the area each one gives to each territory, then lets you change the scales.
+    This notebook compares three [Atlas composer](https://shallowred.github.io/atlas-composer/?utm_source=observable&utm_campaign=france-overseas-scales-en) presets, measures the area each one gives to each territory, then lets you change the scales.
   </script>
   <script id="2" type="module">
     import {getPreset} from "npm:@atlas-composer/preset-library@3.0.0";
@@ -217,7 +217,7 @@
   <script id="10" type="text/markdown">
     ## Changing the scales
 
-    An Atlas composer configuration is a JSON file. The two sliders change the `scaleMultiplier` field of the six-territory preset, and `ProjectionLoader` redraws the map. In [the editor](https://shallowred.github.io/atlas-composer/), you can also move the insets and change the projections.
+    An Atlas composer configuration is a JSON file. The two sliders change the `scaleMultiplier` field of the six-territory preset, and `ProjectionLoader` redraws the map. In [the editor](https://shallowred.github.io/atlas-composer/?utm_source=observable&utm_campaign=france-overseas-scales-en), you can also move the insets and change the projections.
   </script>
   <script id="11" type="module">
     const guyaneScale = view(Inputs.range([0.4, 1.5], {label: "Scale of French Guiana", step: 0.05, value: 1}));
@@ -272,6 +272,6 @@
     - Population data: [INSEE, 2022 reference populations](https://www.insee.fr/fr/statistiques/8290591) and [INSEE, Mayotte population estimate on 1 January 2022](https://www.insee.fr/fr/statistiques/serie/001760180).
     - Department boundaries: [Etalab, 2024 administrative boundaries](https://www.data.gouv.fr/fr/datasets/contours-administratifs/) (Licence Ouverte 2.0).
     - Territory outlines: [Natural Earth 10m](https://www.naturalearthdata.com/) (public domain).
-    - Projections and editor: [Atlas composer](https://shallowred.github.io/atlas-composer/), [`@atlas-composer/preset-library`](https://www.npmjs.com/package/@atlas-composer/preset-library) and [`@atlas-composer/projection-loader`](https://www.npmjs.com/package/@atlas-composer/projection-loader) (MIT license).
+    - Projections and editor: [Atlas composer](https://shallowred.github.io/atlas-composer/?utm_source=observable&utm_campaign=france-overseas-scales-en), [`@atlas-composer/preset-library`](https://www.npmjs.com/package/@atlas-composer/preset-library) and [`@atlas-composer/projection-loader`](https://www.npmjs.com/package/@atlas-composer/projection-loader) (MIT license).
   </script>
 </notebook>

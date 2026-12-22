@@ -4,7 +4,7 @@
   <script id="1" type="text/markdown">
     # From the Free World editor to Observable: custom zones in JSON
 
-    The Free World mode of [Atlas composer](https://shallowred.github.io/atlas-composer/) lets you trace any boxes on the globe, choose a projection and scale for each zone, optionally set a main map under zoomed insets, and export the layout as a JSON file. This notebook loads Free World JSON configurations with [`@atlas-composer/projection-loader`](https://www.npmjs.com/package/@atlas-composer/projection-loader), draws the main map under its insets with their outlines, and lets you paste or edit your own exported JSON live.
+    The Free World mode of [Atlas composer](https://shallowred.github.io/atlas-composer/?utm_source=observable&utm_campaign=free-world-zones) lets you trace any boxes on the globe, choose a projection and scale for each zone, optionally set a main map under zoomed insets, and export the layout as a JSON file. This notebook loads Free World JSON configurations with [`@atlas-composer/projection-loader`](https://www.npmjs.com/package/@atlas-composer/projection-loader), draws the main map under its insets with their outlines, and lets you paste or edit your own exported JSON live.
   </script>
   <script id="2" type="module">
     import {ProjectionLoader, validateConfig} from "npm:@atlas-composer/projection-loader@3.5.1";
@@ -255,7 +255,7 @@
 
     ## Minimal loader snippet
 
-    Once you export a JSON file from [Atlas composer](https://shallowred.github.io/atlas-composer/), five lines turn it into a reusable D3 or Observable Plot projection:
+    Once you export a JSON file from [Atlas composer](https://shallowred.github.io/atlas-composer/?utm_source=observable&utm_campaign=free-world-zones), five lines turn it into a reusable D3 or Observable Plot projection:
 
     ```js
     import {ProjectionLoader} from "@atlas-composer/projection-loader";
@@ -269,6 +269,6 @@
     ## Sources
 
     - World coastlines and populated places: [Natural Earth 50m](https://www.naturalearthdata.com/) (public domain).
-    - Editor and loader: [Atlas composer](https://shallowred.github.io/atlas-composer/), [`@atlas-composer/specification`](https://www.npmjs.com/package/@atlas-composer/specification) and [`@atlas-composer/projection-loader`](https://www.npmjs.com/package/@atlas-composer/projection-loader) (MIT license).
+    - Editor and loader: [Atlas composer](https://shallowred.github.io/atlas-composer/?utm_source=observable&utm_campaign=free-world-zones), [`@atlas-composer/specification`](https://www.npmjs.com/package/@atlas-composer/specification) and [`@atlas-composer/projection-loader`](https://www.npmjs.com/package/@atlas-composer/projection-loader) (MIT license).
   </script>
 </notebook>

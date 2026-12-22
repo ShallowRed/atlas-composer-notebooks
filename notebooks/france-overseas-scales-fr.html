@@ -6,7 +6,7 @@
 
     Pour placer la Guadeloupe, la Guyane, la Martinique, La Réunion et Mayotte sur la même carte que l'Hexagone et la Corse, on choisit une projection et une échelle pour chaque territoire. Selon l'échelle, la Guyane paraît presque aussi grande que la Nouvelle-Aquitaine, ou près de trois fois plus petite.
 
-    Ce carnet compare trois configurations d'[Atlas composer](https://shallowred.github.io/atlas-composer/), mesure la surface que chacune donne à chaque territoire, puis permet de changer les échelles.
+    Ce carnet compare trois configurations d'[Atlas composer](https://shallowred.github.io/atlas-composer/?utm_source=observable&utm_campaign=france-overseas-scales-fr), mesure la surface que chacune donne à chaque territoire, puis permet de changer les échelles.
   </script>
   <script id="2" type="module">
     import {getPreset} from "npm:@atlas-composer/preset-library@3.0.0";
@@ -217,7 +217,7 @@
   <script id="10" type="text/markdown">
     ## Changer les échelles
 
-    Une configuration d'Atlas composer est un fichier JSON. Les deux curseurs changent le champ `scaleMultiplier` de la configuration à six territoires, et `ProjectionLoader` redessine la carte. [L'éditeur](https://shallowred.github.io/atlas-composer/) permet aussi de déplacer les encarts et de changer les projections.
+    Une configuration d'Atlas composer est un fichier JSON. Les deux curseurs changent le champ `scaleMultiplier` de la configuration à six territoires, et `ProjectionLoader` redessine la carte. [L'éditeur](https://shallowred.github.io/atlas-composer/?utm_source=observable&utm_campaign=france-overseas-scales-fr) permet aussi de déplacer les encarts et de changer les projections.
   </script>
   <script id="11" type="module">
     const guyaneScale = view(Inputs.range([0.4, 1.5], {label: "Échelle de la Guyane", step: 0.05, value: 1}));
@@ -272,6 +272,6 @@
     - Données démographiques : [INSEE, populations de référence 2022](https://www.insee.fr/fr/statistiques/8290591) et [INSEE, estimation de la population de Mayotte au 1er janvier 2022](https://www.insee.fr/fr/statistiques/serie/001760180).
     - Contours des départements : [Etalab, contours administratifs 2024](https://www.data.gouv.fr/fr/datasets/contours-administratifs/) (Licence Ouverte 2.0).
     - Contours des territoires : [Natural Earth 10m](https://www.naturalearthdata.com/) (domaine public).
-    - Projections et éditeur : [Atlas composer](https://shallowred.github.io/atlas-composer/), [`@atlas-composer/preset-library`](https://www.npmjs.com/package/@atlas-composer/preset-library) et [`@atlas-composer/projection-loader`](https://www.npmjs.com/package/@atlas-composer/projection-loader) (licence MIT).
+    - Projections et éditeur : [Atlas composer](https://shallowred.github.io/atlas-composer/?utm_source=observable&utm_campaign=france-overseas-scales-fr), [`@atlas-composer/preset-library`](https://www.npmjs.com/package/@atlas-composer/preset-library) et [`@atlas-composer/projection-loader`](https://www.npmjs.com/package/@atlas-composer/projection-loader) (licence MIT).
   </script>
 </notebook>
